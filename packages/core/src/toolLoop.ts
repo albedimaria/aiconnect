@@ -50,6 +50,15 @@ export interface ConversationHooks {
   // The tool's own result, outside the envelope the model reads: its text, as the site's tool returned it, or for a
   // result with images, the JSON document of `toolResultStandIn`, which describes each image.
   onToolResult?: (call: ToolCall, result: string) => void;
+  // The server runs the call as a task it keeps (MCP Tasks), under `taskId`, until the call's result comes.
+  onToolTask?: (call: ToolCall, taskId: string) => void;
+}
+
+// A call an earlier page started as a task whose result never reached it: the run waits for the task's result, adds
+// it after the call, and asks the model, running nothing again.
+export interface ResumedCall {
+  call: ToolCall;
+  taskId: string;
 }
 
 export interface ConversationOptions extends ConversationHooks {
@@ -69,6 +78,8 @@ export interface ConversationOptions extends ConversationHooks {
   approval?: ConversationApproval;
   // A call the Auto classifier blocked that the visitor allowed anyway: the run runs it once, then asks the model.
   allowedCall?: ToolCall;
+  // The calls an earlier page started as tasks, whose results the run waits for before it asks the model.
+  resumedCalls?: ResumedCall[];
 }
 
 // The answer's text as it streams, checked with everything streamed before it in the question.
@@ -219,17 +230,27 @@ async function keptResult(result: string | ToolResultPart[], images: boolean): P
   return images && hasImages(drawn) ? drawn : toolResultStandIn(result);
 }
 
-// Runs one call with the run's signal, and with the approval token of a call the visitor's factor confirmed. A failing
-// tool answers the model with a tool error, while a stopped run ends the conversation, so Stop does not wait for a
-// tool that hangs.
+// How a call runs: with the approval token of a call the visitor's factor confirmed, or as the wait for the task an
+// earlier page started for it.
+interface CallRun {
+  approvalToken?: string;
+  resumeTask?: string;
+}
+
+// Runs one call with the run's signal. A source that runs it as a task says so through `onTask`, which the hooks pass
+// on. A failing tool answers the model with a tool error, while a stopped run ends the conversation, so Stop does not
+// wait for a tool that hangs.
 async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun,
-  approvalToken?: string): Promise<ToolMessage> {
+  { approvalToken, resumeTask }: CallRun = {}): Promise<ToolMessage> {
   const { options: hooks, signal } = run;
   const images = hooks.toolImages === true;
   hooks.onToolCall?.(call);
   let content: string | ToolResultPart[];
   try {
-    const callOptions = { signal, images, ...(approvalToken ? { approvalToken } : {}) };
+    const onTask = (taskId: string) => hooks.onToolTask?.(call, taskId);
+    const callOptions = {
+      signal, images, onTask, ...(approvalToken ? { approvalToken } : {}), ...(resumeTask ? { resumeTask } : {}),
+    };
     const result = await untilStopped(tools.callTool(call.name, call.arguments, callOptions), signal);
     content = await untilStopped(keptResult(result, images), signal);
   } catch (error) {
@@ -308,7 +329,7 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
     ran += 1;
     // A refused call never reaches `onToolCall`, so the page opens no paragraph for it, and nor does the guard.
     run.watch?.toolCalled();
-    const result = await runToolCall(tools.source, call, run, approved.approvalToken);
+    const result = await runToolCall(tools.source, call, run, { approvalToken: approved.approvalToken });
     options.guard?.remember([result]);
     results.push(result);
   }
@@ -336,11 +357,26 @@ async function runAllowedCall(run: ConversationRun, tools: ToolSource, call: Too
   }
 }
 
+// The calls an earlier page started as tasks: the conversation holds each call without its result, so the run adds
+// each result after them as its task gives it. The calls passed their approval when they started, and none runs again.
+async function runResumedCalls(run: ConversationRun, tools: ToolSource, resumed: ResumedCall[]): Promise<void> {
+  for (const { call, taskId } of resumed) {
+    run.signal?.throwIfAborted();
+    run.watch?.toolCalled();
+    const result = await runToolCall(tools, call, run, { resumeTask: taskId });
+    run.options.guard?.remember([result]);
+    run.added.push(result);
+  }
+}
+
 // Returns the messages the conversation gained: assistant turns and tool results, ending with
 // the final assistant answer.
 export async function runConversation(options: ConversationOptions): Promise<ChatMessage[]> {
   const run = startRun(options);
   const { tools } = options;
+  if (tools && options.resumedCalls?.length) {
+    await runResumedCalls(run, tools, options.resumedCalls);
+  }
   if (tools && options.allowedCall) {
     await runAllowedCall(run, tools, options.allowedCall);
   }

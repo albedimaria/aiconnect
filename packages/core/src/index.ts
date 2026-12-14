@@ -48,7 +48,7 @@ export { appendAnswer } from './answerSteps.ts';
 export { isToolError, toolError } from './toolError.ts';
 export { finalAnswer, runConversation } from './toolLoop.ts';
 export { TOOL_IMAGE_LIMITS, toolResultsForModel, toolResultStandIn } from './toolResults.ts';
-export type { ConversationHooks, ConversationOptions } from './toolLoop.ts';
+export type { ConversationHooks, ConversationOptions, ResumedCall } from './toolLoop.ts';
 export type * from './types.ts';
 export { WalletRequestError } from './walletProvider.ts';
 export { WALLET_FAILURE_CODES, failureCodeOf, isFailureCode, refusalCodeOf } from './failures.ts';

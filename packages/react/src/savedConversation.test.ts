@@ -366,3 +366,36 @@ test('a turn left while its order ran takes the exchange that holds its call, re
     assert.deepEqual(readConversation(SHOP, storage), { ...conversation, exchanges: [exchange('First?', 'One.'),
       [...asked, { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT }]] });
   });
+
+test('a call waiting for its task reads back without a result and with its task, and a task with no call is dropped',
+  () => {
+    const storage = mapStorage();
+    const key = conversationKey({ variant: 'hook', system: 'Reports' });
+    const waiting = { id: 'r1', name: 'report', arguments: {} };
+    const conversation: SavedConversation = {
+      turns: [{ question: 'The report?', answer: '', tools: [], stopped: true }],
+      exchanges: [[
+        { role: 'user', content: 'The report?' },
+        { role: 'assistant', content: '', toolCalls: [waiting, { id: 'r2', name: 'report', arguments: {} }] },
+      ]],
+      open: false,
+      account: null,
+      tasks: { r1: 'task-7', gone: 'task-0' },
+    };
+    writeConversation(key, conversation, storage);
+    const read = readConversation(key, storage)!;
+    assert.deepEqual(read.tasks, { r1: 'task-7' });
+    const results = read.exchanges.flat().filter((message) => message.role === 'tool');
+    assert.deepEqual(results.map((message) => message.role === 'tool' && [message.toolCallId, message.content]),
+      [['r2', INTERRUPTED_RESULT]]);
+  });
+
+test('a record whose tasks are not ids is forgotten, and one of this format with none reads back as before', () => {
+  const storage = mapStorage();
+  const key = conversationKey({ variant: 'hook', system: 'Reports' });
+  const record = { format: 2, account: null, open: true, turns: [], exchanges: [] };
+  storage.setItem(key, JSON.stringify({ ...record, tasks: { r1: 7 } }));
+  assert.equal(readConversation(key, storage), null);
+  storage.setItem(key, JSON.stringify(record));
+  assert.deepEqual(readConversation(key, storage), { turns: [], exchanges: [], open: true, account: null });
+});

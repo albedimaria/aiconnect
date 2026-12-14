@@ -190,6 +190,12 @@ export interface ToolCallOptions {
   // before it writes (@tensorpass/aiconnect/approval-token). An MCP server receives it in the call's `_meta`, under
   // APPROVAL_TOKEN_META.
   approvalToken?: string;
+  // Called when the server runs the call as a task it keeps (MCP Tasks), with the task's id. The conversation keeps
+  // the id with the call, so a page that loads again waits for the task's result in place of running the tool again.
+  onTask?: (taskId: string) => void;
+  // The id of a task an earlier page started for this call: the source waits for that task's result and does not run
+  // the tool again.
+  resumeTask?: string;
 }
 
 // What a reading of the tool catalog receives. `signal` aborts when the visitor stops the answer while the

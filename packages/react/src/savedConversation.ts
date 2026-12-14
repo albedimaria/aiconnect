@@ -20,13 +20,15 @@
 // empty one. The files the visitor attached and the images the tools returned give way to notes, since one photo
 // would fill the storage; their chips keep their name and size. A turn that failed stays out, and an answer still
 // streaming when the page left is kept as stopped. A call the page left before its result came reads back with the
-// interrupted result (interruptedCalls.ts). Past `SAVED_CONVERSATION_LIMIT` characters the oldest turns give way with
-// their exchanges. A conversation that does not read back, or that another version of this format wrote, is dropped.
+// interrupted result (interruptedCalls.ts), unless the site's MCP server runs it as a task: the record keeps the
+// task's id by the call's (`tasks`), and the next page waits for the task's result. Past `SAVED_CONVERSATION_LIMIT`
+// characters the oldest turns give way with their exchanges. A conversation that does not read back, or that another
+// version of this format wrote, is dropped.
 
 import { toolResultsForModel } from '@tensorpass/aiconnect';
 import type { ChatMessage, WebAccountId } from '@tensorpass/aiconnect';
 import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
-import { withInterruptedResults } from './interruptedCalls.ts';
+import { resumableCalls, withInterruptedResults } from './interruptedCalls.ts';
 import { withoutAttachments } from './transcriptBudget.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
@@ -46,6 +48,8 @@ export interface SavedConversation {
   // The web account that answered the conversation, or null for the wallet. A page connected to another one
   // forgets the conversation in place of sending it to that account.
   account: WebAccountId | null;
+  // The tasks of the calls still waiting for their result, by call id: the ids the site's MCP server gave them.
+  tasks?: Record<string, string>;
 }
 
 interface StoredConversation extends SavedConversation {
@@ -153,8 +157,8 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
 // message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
 // it keeps. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
-  const { turns, exchanges, open, account } = conversation;
-  const head = { format: CONVERSATION_FORMAT, account, open };
+  const { turns, exchanges, open, account, tasks } = conversation;
+  const head = { format: CONVERSATION_FORMAT, account, open, ...(tasks && Object.keys(tasks).length > 0 && { tasks }) };
   const base = joined(head, [], []).length;
   const keptTurns = new JoinedList();
   const keptExchanges = new JoinedList();
@@ -201,16 +205,20 @@ const isMessage = (value: unknown): boolean => isRecord(value) && ROLES.has(valu
 
 const isExchange = (value: unknown): boolean => Array.isArray(value) && value.every(isMessage);
 
+const isTasks = (value: unknown): boolean => value === undefined
+  || (isRecord(value) && Object.values(value).every((taskId) => typeof taskId === 'string'));
+
 function isStored(value: unknown): value is StoredConversation {
   return isRecord(value) && value.format === CONVERSATION_FORMAT && typeof value.open === 'boolean'
     && (value.account === null || typeof value.account === 'string')
     && Array.isArray(value.turns) && value.turns.every(isTurn)
     && Array.isArray(value.exchanges) && value.exchanges.length === value.turns.length
-    && value.exchanges.every(isExchange);
+    && value.exchanges.every(isExchange) && isTasks(value.tasks);
 }
 
 // The conversation kept under `key`, or null. One that does not read back is forgotten. A call kept without its result
-// reads back with the interrupted result, so the model checks before doing it again.
+// reads back with the interrupted result, so the model checks before doing it again, unless the record holds its task:
+// it then reads back without a result, with its task among `tasks`, for the page to wait for that result.
 export function readConversation(key: string, storage: Storage | null = tabStorage()): SavedConversation | null {
   const text = attempt(() => storage?.getItem(key) ?? null);
   if (!text) {
@@ -222,7 +230,13 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     return null;
   }
   const { turns, exchanges, open, account } = stored;
-  return { turns, exchanges: exchanges.map(withInterruptedResults), open, account };
+  const tasks = new Map(Object.entries(stored.tasks ?? {}));
+  const completed = exchanges.map((exchange) => withInterruptedResults(exchange, tasks));
+  const waiting = resumableCalls(completed.flat(), tasks);
+  return {
+    turns, exchanges: completed, open, account,
+    ...(waiting.length > 0 && { tasks: Object.fromEntries(waiting.map(({ call, taskId }) => [call.id, taskId])) }),
+  };
 }
 
 // Whether the conversation may go on with `account` answering: the account that answered it, or any account for a

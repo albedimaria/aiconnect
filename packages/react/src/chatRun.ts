@@ -4,7 +4,9 @@
 // once an answer failed after its tools ran. The conversation is kept in `transcript` as the run goes (runRecord.ts):
 // the model's answer that asks for tools as it arrives, each tool's result as it returns, and the answer once the run
 // ends. What those tools did has happened, such as an order placed, so they stay whatever ends the run, a failure, a
-// guard's stop, the visitor's stop or the page that goes, and the next model reads them while the turn shows them.
+// guard's stop, the visitor's stop or the page that goes, and the next model reads them while the turn shows them. A
+// call the site's MCP server runs as a task keeps the task's id in `tasks` until its result comes, and a page that
+// took back a conversation with such a call waits for the task's result and continues the last turn (`resumeTasks`).
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
@@ -12,7 +14,7 @@ import {
 } from '@tensorpass/aiconnect';
 import type {
   AiConnect, ApprovalMemory, ApprovalSetting, ChatGuard, ChatMessage, ConnectionState, ContentPart,
-  ConversationOptions, ProviderSession, ReadableParts, ToolCall, ToolSource, WalletFailureCode,
+  ConversationOptions, ProviderSession, ReadableParts, ResumedCall, ToolCall, ToolSource, WalletFailureCode,
 } from '@tensorpass/aiconnect';
 import { partsForModel, UNKNOWN_READS } from '@tensorpass/aiconnect/attachments';
 import { runApproval, withActivity } from './chatApproval.ts';
@@ -116,6 +118,9 @@ interface QuestionRun {
   guard: ChatGuard;
   // What the run writes into the conversation as it goes, after the visitor's message when it asked one.
   record: RunRecord;
+  // The tasks of the calls waiting for their result, by call id, which the conversation keeps for the next page.
+  tasks: Map<string, string>;
+  keep: () => void;
   signal: AbortSignal;
   writes: RunWrites;
   turn: TurnHooks;
@@ -126,7 +131,7 @@ interface QuestionRun {
 // run's record follows it. The tools' images of earlier questions count in the request as the model will read them, so
 // they give way before the visitor's attachments do.
 function conversationOf(run: QuestionRun, messages: ChatMessage[]): ConversationOptions {
-  const { session, tools, guard, toolImages, signal, writes, approval, turn, record } = run;
+  const { session, tools, guard, toolImages, signal, writes, approval, turn, record, tasks, keep } = run;
   const { onText, callShown } = turn;
   const sent = withinRequestBudget(toolResultsForModel(messages, toolImages));
   return {
@@ -137,8 +142,13 @@ function conversationOf(run: QuestionRun, messages: ChatMessage[]): Conversation
       turn.onToolCall(call);
     },
     onToolResult: (call, result) => {
+      tasks.delete(call.id);
       turn.onToolResult(call, result);
       record.returned(call, result);
+    },
+    onToolTask: (call, taskId) => {
+      tasks.set(call.id, taskId);
+      keep();
     },
     approval: approval && runApproval({
       ...approval, guard, updateTurn: writes.updateTurn, callShown,
@@ -198,6 +208,8 @@ export interface SendContext {
   // Where the messages of each turn begin in the transcript, turn by turn, so the conversation kept for the next page
   // gives each turn its own (savedConversation.ts).
   turnStarts: RefObject<number[]>;
+  // The tasks of the calls waiting for their result, by call id.
+  tasks: RefObject<Map<string, string>>;
   keep: () => void;
   restarts: RefObject<number>;
   running: RefObject<RunningAnswer | null>;
@@ -353,7 +365,7 @@ async function runAnswer(context: SendContext, answer: RunningAnswer, opening: T
   const turn = lastTurnHooks(writes.updateTurn, guard);
   const record = new RunRecord({ write: writes.lasting.record, settle: turn.settle, unsettle: turn.unsettle });
   const run: QuestionRun = { session: connection.session, toolImages: false, tools, guard, signal, writes, turn, record,
-    approval };
+    approval, tasks: context.tasks.current, keep: context.keep };
   answer.asKept = (shown) => keptTurn(shown, run);
   try {
     await work(run);
@@ -398,4 +410,16 @@ export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
 // so the model answers those results, with the tools still offered, and runs none of them again.
 export function continueTurn(context: SendContext): Promise<void> {
   return continueLast(context, (turn) => turn);
+}
+
+// Waits for the results of the calls an earlier page left running as tasks (`resumed`), and continues the last turn
+// with the model's answer to them: none of the calls runs again. The turn, kept as stopped when the page left, runs
+// again until its answer ends.
+export function resumeTasks(context: SendContext, resumed: ResumedCall[]): Promise<void> {
+  return runOnChat(context, { continued: (turn) => ({ ...turn, stopped: false }) }, async (run) => {
+    run.record.resuming(resumed.map(({ call }) => call));
+    await settledReads(run, context);
+    const options = conversationOf(run, context.transcript.current);
+    keepAnswer(run, await runConversation({ ...options, resumedCalls: resumed }));
+  });
 }
