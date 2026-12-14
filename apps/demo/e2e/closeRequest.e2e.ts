@@ -6,7 +6,8 @@
 // the module. Escape closes one layer for one press: the lightbox and the dictation bar cancel the Escape they
 // answer, so the module's watcher receives no request for it, and the next Escape reaches the module's watcher.
 // A site's own <dialog> opened over the module takes the first Escape alone. On a screen 820 pixels wide the
-// panel sits beside the page and holds no watcher, so Back stays the browser's. The dictation hears Chromium's
+// panel sits beside the page and holds no watcher, so Back stays the browser's, and a site's dialog over the panel
+// or the popup still takes the first Escape alone. The dictation hears Chromium's
 // fake microphone and a played speech recognition.
 
 import { expect, test } from '@playwright/test';
@@ -234,3 +235,23 @@ test('on a screen 820 pixels wide, the panel beside the page holds no watcher', 
   await expect(page.locator('.aic-panel')).toBeVisible();
   expect(await heldWatchers(page)).toBe(0);
 });
+
+// Beside the page the module answers Escape with its keydown listener, which leaves an Escape a site's dialog took.
+for (const { form, opener, layer } of FORMS.slice(0, 2)) {
+  test(`on a screen 820 pixels wide, a site's own dialog over the ${form} takes the first Escape alone`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 820, height: 600 });
+    await page.goto(`/?module=${form}`);
+    await page.locator(opener).click();
+    await expect(page.locator(layer)).toBeVisible();
+    await openSiteDialog(page);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#site-dialog')).toBeHidden();
+    await expect(page.locator(layer)).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator(layer)).toBeHidden();
+  });
+}

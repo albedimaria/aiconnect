@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { hasCloseWatcher, useCloseRequest } from './closeRequest.ts';
+import { escapeOwnedElsewhere } from './escapeOwner.ts';
 import { COVERS_SCREEN, pointsByTouch, useMediaQuery } from './mediaQuery.ts';
 import { isImeKey } from './inputMethod.ts';
 import { useCoveringLayer } from './pageLock.ts';
@@ -67,8 +68,9 @@ function useReopen({ key, restored }: KeptOpen, covers: boolean,
 // plain Escape as its close request, in the browser's own order of layers, so a site's <dialog> opened over the
 // module closes first and alone. The listener only cancels an input method's Escape there, which drops the word
 // being written in the question box, so the browser sends the watcher no request for it. Without a watcher the
-// listener closes the module on a plain Escape.
-function useEscape(open: boolean, close: () => void, watched: boolean) {
+// listener closes the module on a plain Escape that no other layer took (escapeOwner.ts), so a site's <dialog> over
+// the panel on a computer closes alone there too.
+function useEscape(open: boolean, close: () => void, watched: boolean, layerRef: RefObject<HTMLElement | null>) {
   const { isPickerOpen } = useAiConnect();
   useEffect(() => {
     if (!open || isPickerOpen) {
@@ -81,13 +83,13 @@ function useEscape(open: boolean, close: () => void, watched: boolean) {
       // An input method's Escape drops the word being written in the question box.
       if (isImeKey(event)) {
         event.preventDefault();
-      } else if (!watched) {
+      } else if (!watched && !escapeOwnedElsewhere(event, layerRef.current)) {
         close();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, isPickerOpen, close, watched]);
+  }, [open, isPickerOpen, close, watched, layerRef]);
 }
 
 // On open the focus moves to the question box, or to the module itself on a touch screen, where the
@@ -123,7 +125,7 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   const phone = useMediaQuery(COVERS_SCREEN);
   const covers = cover === 'always' || phone;
   const watched = open && covers && hasCloseWatcher();
-  useEscape(open, close, watched);
+  useEscape(open, close, watched, layerRef);
   // The page is held before the focus moves, so the position the lock gives back is the visitor's.
   useCoveringLayer(layerRef, open && covers);
   useCloseRequest(watched, close);
