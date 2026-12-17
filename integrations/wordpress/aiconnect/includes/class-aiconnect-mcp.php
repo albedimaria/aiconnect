@@ -18,7 +18,8 @@ final class AIConnect_Mcp {
 	const PROTOCOL_VERSIONS = array( '2025-11-25', '2025-06-18', '2025-03-26' );
 
 	const MAX_RESULTS = 10;
-	// The longest text a post gives the model, in characters.
+	// The length of one part of a post's text, in characters. A longer text comes in parts the model asks for in turn,
+	// within the tool calls the SDK allows for one answer.
 	const MAX_CONTENT   = 8000;
 	const EXCERPT_WORDS = 40;
 	// The start of a block element's tag or of a line break, which separates words once markup is stripped. A
@@ -109,13 +110,22 @@ final class AIConnect_Mcp {
 			),
 			array(
 				'name'        => 'get_post',
-				'description' => 'Read one post or page of this site in full, by the id search_posts returned.',
+				'description' => sprintf(
+					'Read one post or page of this site in full, by the id search_posts returned. A text longer than %s characters comes in parts: the result then gives the length of the whole text and, until the last part, next_start, the start to give to read on.',
+					number_format( self::MAX_CONTENT )
+				),
 				'inputSchema' => array(
 					'type'       => 'object',
 					'properties' => array(
-						'id' => array(
+						'id'    => array(
 							'type'        => 'integer',
 							'description' => 'The id of the post or page.',
+						),
+						'start' => array(
+							'type'        => 'integer',
+							'minimum'     => 0,
+							'maximum'     => PHP_INT_MAX,
+							'description' => 'Where to start reading, in characters: the next_start of the previous part. Defaults to 0.',
 						),
 					),
 					'required'   => array( 'id' ),
@@ -156,11 +166,16 @@ final class AIConnect_Mcp {
 	}
 
 	private static function get_post( array $arguments ): array {
-		$id = (int) ( $arguments['id'] ?? 0 );
+		$id    = (int) ( $arguments['id'] ?? 0 );
+		$start = max( 0, (int) ( $arguments['start'] ?? 0 ) );
+		$read  = fn( WP_Post $post ) => self::full_entry( $post, $start );
 		// WP_Query reads a p of 0 as no id at all, which would match every post.
-		$entries = $id > 0 ? self::read_posts( array( 'p' => $id ), array( self::class, 'full_entry' ) ) : array();
+		$entries = $id > 0 ? self::read_posts( array( 'p' => $id ), $read ) : array();
 		if ( ! $entries ) {
 			return self::tool_error( 'No published post or page has this id.' );
+		}
+		if ( '' === $entries[0]['content'] && $start > 0 ) {
+			return self::tool_error( sprintf( 'This text has %d characters. Give a start below it.', $entries[0]['length'] ) );
 		}
 		return self::text( self::json( $entries[0] ) );
 	}
@@ -207,9 +222,25 @@ final class AIConnect_Mcp {
 		) + AIConnect_WooCommerce::product_fields( $post );
 	}
 
-	private static function full_entry( WP_Post $post ): array {
+	/**
+	 * The post with the part of its text that begins at start. A text that does not fit in one part gives its
+	 * whole length, and next_start until the last part, so the model knows the text goes on and can read the rest
+	 * before it answers from the page.
+	 *
+	 * @param WP_Post $post  The loop's current post.
+	 * @param int     $start Where the part begins, in characters.
+	 */
+	private static function full_entry( WP_Post $post, int $start ): array {
 		$content = self::plain_text( self::shown_content( $post ) );
-		return self::summary( $post ) + array( 'content' => mb_substr( $content, 0, self::MAX_CONTENT ) );
+		$length  = mb_strlen( $content );
+		$entry   = self::summary( $post ) + array( 'content' => mb_substr( $content, $start, self::MAX_CONTENT ) );
+		if ( $start > 0 || $length > self::MAX_CONTENT ) {
+			$entry['length'] = $length;
+		}
+		if ( $start + self::MAX_CONTENT < $length ) {
+			$entry['next_start'] = $start + self::MAX_CONTENT;
+		}
+		return $entry;
 	}
 
 	/**

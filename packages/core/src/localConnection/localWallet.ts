@@ -2,10 +2,11 @@
 // `window.aiwallet` does, with `host: 'local'`, and speaks the same window protocol as the wallet's page script
 // (src/page/inpage.ts of AI Wallet): it sends `request`, `cancel`, `frame`, `finish` and `listening` messages
 // without their `source`, and the app's bridge answers with `event` and `notice` messages. A chat streams who
-// answers, then its text, before its result; a dictation streams its words. When the socket closes, each
-// request still waiting is answered as the wallet's bridge answers it when the wallet stops. On a channel whose
-// app declares `liveness: 1`, the app also sends `alive` events, which no site's listener receives, and a request
-// whose app falls silent fails in the same way (requestLiveness.ts).
+// answers, then its text, before its result; a dictation streams its words, and its frames and its end wait until
+// its request is on the socket. When the socket closes, each request still waiting is answered as the wallet's
+// bridge answers it when the wallet stops. On a channel whose app declares `liveness: 1`, the app also sends `alive`
+// events, which no site's listener receives, and a request whose app falls silent fails in the same way
+// (requestLiveness.ts).
 
 import { isFailureCode } from '../failures.ts';
 import { WalletRequestError } from '../walletProvider.ts';
@@ -36,6 +37,8 @@ interface Outgoing {
   params?: unknown;
   onEvent?: (event: RequestEvent) => void;
   signal?: AbortSignal;
+  // Called once the request is on the socket.
+  onSent?: () => void;
 }
 
 // The bridge's own words and status for a wallet that stopped before it answered.
@@ -46,7 +49,7 @@ const STREAMED = new Set<string>(['start', 'text', 'partial', 'final']);
 const stopped = () => new WalletRequestError(APP_STOPPED, APP_STOPPED_STATUS, 'interrupted', 'wallet_stopped');
 
 // The socket the wallet writes to. A request opens one when none is open; what follows a request goes on the
-// open socket alone, since a closed socket already ended the request.
+// socket that carried it, since a closed socket already ended the request.
 export interface WalletLine {
   open(): Promise<boolean>;
   // False when no socket is open.
@@ -156,7 +159,7 @@ export class LocalWallet {
     this.liveness.stop(id);
   }
 
-  private send({ id, method, params, onEvent, signal }: Outgoing): Promise<unknown> {
+  private send({ id, method, params, onEvent, signal, onSent }: Outgoing): Promise<unknown> {
     if (signal?.aborted) {
       return Promise.reject(signal.reason);
     }
@@ -176,7 +179,10 @@ export class LocalWallet {
         if (!open || !this.line.send({ request: { id, method, params } })) {
           this.waiting.delete(id);
           reject(stopped());
-        } else if (this.watched) {
+          return;
+        }
+        onSent?.();
+        if (this.watched) {
           this.liveness.start(id);
         }
       });
@@ -184,15 +190,31 @@ export class LocalWallet {
   }
 
   // A dictation: the request opens it, the frames follow it, and the end of the recording asks for the
-  // transcript. A failure before the end reaches the listener at once, so the page stops recording.
+  // transcript. A failure before the end reaches the listener at once, so the page stops recording. The frames and
+  // the end wait in `held` until the request is on the socket, which may still be opening, as when the visitor taps
+  // the microphone right after coming back from the app, and then follow it in order. A request that fails or is
+  // stopped first drops them. The wallet caps a recording at two minutes, which bounds what waits.
   private dictate(
     request: DictationRequest, onEvent: (event: DictationEvent) => void, signal?: AbortSignal,
   ): DictationSession {
     const id = crypto.randomUUID();
+    let held: object[] | null = [];
+    const follow = (message: object) => {
+      if (held) {
+        held.push(message);
+      } else {
+        this.line.send(message);
+      }
+    };
+    const onSent = () => {
+      held?.forEach((message) => this.line.send(message));
+      held = null;
+    };
     const transcript = this.send({
-      id, method: 'dictate', params: request, onEvent: onEvent as Outgoing['onEvent'], signal,
+      id, method: 'dictate', params: request, onEvent: onEvent as Outgoing['onEvent'], signal, onSent,
     });
     transcript.catch((error: unknown) => {
+      held = null;
       if (!signal?.aborted) {
         const status = (error as { status?: unknown }).status;
         onEvent({
@@ -204,10 +226,10 @@ export class LocalWallet {
     });
     return {
       sendFrame: (pcm) => {
-        this.line.send({ frame: id, pcm: toBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)) });
+        follow({ frame: id, pcm: toBase64(new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)) });
       },
       finish: () => {
-        this.line.send({ finish: id });
+        follow({ finish: id });
         return transcript.then((result) => (result as { text: string }).text);
       },
     };

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The plugin end to end: WordPress at http://localhost:5046 with the plugin, a post to find, a post for members
-# only, and a page per form of the chat, then the Playwright tests with the built AI Wallet and pretty permalinks,
-# then the sign in tests again with plain permalinks, then the WooCommerce tests once WooCommerce and its products
-# are in. Each run keeps its screenshots in test-results/<pass>.
+# only, a page longer than one part of get_post, and a page per form of the chat, then the Playwright tests with the
+# built AI Wallet and pretty permalinks, then the sign in tests again with plain permalinks, then the WooCommerce tests
+# once WooCommerce and its products are in. Each run keeps its screenshots in test-results/<pass>.
 # The stack and its volumes are removed on exit. Needs the SDK built (npm run build) and the wallet built in
 # ../aiwallet, or AIWALLET_DIST.
 set -euo pipefail
@@ -33,6 +33,12 @@ wp post create --post_type=post --post_status=publish --post_title='Cold proofin
   --post_content='<!-- wp:paragraph --><p>Proof the dough at 4 degrees for 14 hours.</p><!-- /wp:paragraph -->'
 wp post create --post_type=post --post_status=draft --post_title='Draft about rye bread' \
   --post_content='This draft stays out of the tools.'
+# A page longer than one part of get_post, whose answer comes after the first part.
+questions="$(for n in $(seq 1 200); do
+  printf '<!-- wp:paragraph --><p>Question %d: every class starts at nine and ends at noon.</p><!-- /wp:paragraph -->' "$n"
+done)"
+wp post create --post_type=page --post_status=publish --post_title='Class questions' \
+  --post_content="$questions<!-- wp:paragraph --><p>Can I get a refund? Cancel up to 48 hours before a class for a full refund.</p><!-- /wp:paragraph -->"
 wp post create --post_type=page --post_status=publish --post_name=ask --post_title='Ask the club' \
   --post_content='[aiconnect_chat variant="inline" heading="Ask the club"]'
 wp post create --post_type=page --post_status=publish --post_name=ask-block --post_title='Ask with the block' \

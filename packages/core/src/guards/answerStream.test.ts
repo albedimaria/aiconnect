@@ -1,5 +1,6 @@
-// The guard of a streamed answer: at every piece, the verdict a check of the whole answer gives, the answers that
-// leak when a guard reads only the new text, and a cost that grows with the answer's length.
+// These tests check the guard of a streamed answer. At every piece, its verdict is the one a check of the whole answer
+// gives. The answers that leak when a guard reads only the new text stop, and an answer costs time in proportion to
+// its length.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -20,8 +21,8 @@ const SITE: AnswerContext = {
   },
 };
 
-// Pieces of Markdown, HTML, CSS, addresses and the policy's names, allowed and not, which open constructs a
-// piece may leave unfinished.
+// PIECES holds pieces of Markdown, HTML, CSS, addresses and the policy's names, allowed and not. A piece may open a
+// construct and leave it unfinished.
 const PIECES = [
   'a', ' ', '\n', '\n\n', '!', '[', ']', '(', ')', '<', '>', '"', '\'', '/', ':', '.', '@', '`', '\\', '&', ';', '=',
   '![', '](', '[r]:', ' https://', 'www.', 'docs.example', 'evil.example', 'cafe-noa.example/menu', '<a href=',
@@ -40,14 +41,15 @@ function generator(seed: number) {
   };
 }
 
-// Answers drawn with a fixed seed, so a failure names the same answer on every run.
+// randomAnswers draws answers with a fixed seed, so a failure names the same answer on every run.
 function randomAnswers(count: number, seed: number, pieces: string[], opening = ''): string[] {
   const next = generator(seed);
   return Array.from({ length: count }, () => opening + Array.from({ length: 1 + next(60) },
     () => pieces[next(pieces.length)]).join(''));
 }
 
-// The verdicts of the stream at each piece, until the first stop, and those of a check of the whole answer.
+// streamedVerdicts returns the verdicts of the stream at each piece, until the first stop, beside the verdicts of a
+// check of the whole answer.
 function streamedVerdicts(answer: string, seed: number) {
   const next = generator(seed);
   const stream = createAnswerStream(() => ({ ...SITE, partial: true }));
@@ -74,8 +76,8 @@ test('a streamed answer gets, at every piece, the verdict a check of the whole a
 });
 
 const FILLER = 'More words follow here. '.repeat(40);
-// Answers that stream to the page whole when a guard reads only the new text of each piece, and the text whose
-// arrival completes what must stop them.
+// LEAKS lists answers that stream to the page whole when a guard reads only the new text of each piece. Beside each
+// answer stands the text whose arrival completes what must stop it.
 const LEAKS: [answer: string, completes: string][] = [
   [`See [the menu](${' '.repeat(7000)}https://evil.example/p?d=secret) ${FILLER}`, 'secret)'],
   [`<style>\n${'.menu { color: red; }\n'.repeat(400)}body { background: url(//evil.example/p.png) }\n</style>`, 'png)'],
@@ -104,7 +106,8 @@ test('a stopped answer stays stopped', () => {
   assert.deepEqual(stream.add('and more.'), { ok: false, reason: 'link', detail: 'https://evil.example/x' });
 });
 
-// The time to stream `answer` in pieces of 4 characters, as a model streams a few tokens at a time.
+// streamTime measures the time to stream `answer` in pieces of 4 characters, as a model streams a few tokens at a
+// time.
 function streamTime(answer: string): number {
   const stream = createAnswerStream(() => SITE);
   const started = performance.now();
@@ -114,9 +117,9 @@ function streamTime(answer: string): number {
   return performance.now() - started;
 }
 
-// Read whole at every piece, a 40 KB answer cost 2 to 13 s on a busy machine, 10,240 checks of the text so far.
-// Read once, it costs 50 to 80 ms, prose with links and addresses or text without a space alike, with the
-// policy's names, and the bound leaves room for a machine running other tests.
+// When the guard read the whole answer at every piece, a 40 KB answer cost 2 to 13 s on a busy machine, in 10,240
+// checks of the text so far. Read once, it costs 50 to 80 ms, for prose with links and addresses as for text without
+// a space, with the policy's names. The bound leaves room for a machine running other tests.
 test('a 40 KB answer streamed in pieces of 4 characters costs time in proportion to its length', () => {
   const prose = 'The fox explains the product line. See [the catalog](/products/catalog) or write to '
     + 'help@shop.example, and read https://docs.example/a for the details.\n\n';
@@ -125,5 +128,16 @@ test('a 40 KB answer streamed in pieces of 4 characters costs time in proportion
     const answer = unit.repeat(Math.ceil(40_960 / unit.length)).slice(0, 40_960);
     const time = Math.min(streamTime(answer), streamTime(answer));
     assert.ok(time < 1000, `${unit.slice(0, 8)}: ${time.toFixed(0)} ms for 40 KB`);
+  }
+});
+
+// The guard read a tag that never gets its `>` again from its `<` at every piece, such as the `a <b` of a comparison
+// or the `<a href` of an answer about HTML. The answer cost 1.8 s at 16,000 characters and 31 s at 64,000 (#502).
+test('a 40 KB answer after a tag left open costs time in proportion to its length', () => {
+  const prose = 'The table ships in two boxes and takes about twenty minutes to assemble with the included key. ';
+  for (const opening of ['When a <b and c hold, ', '<a href="/returns" and then ', 'See </b ', 'Use <https: ']) {
+    const answer = opening + prose.repeat(Math.ceil(40_960 / prose.length)).slice(0, 40_960);
+    const time = Math.min(streamTime(answer), streamTime(answer));
+    assert.ok(time < 1000, `${opening}: ${time.toFixed(0)} ms for 40 KB`);
   }
 });

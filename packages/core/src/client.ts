@@ -284,12 +284,16 @@ export class AiConnect {
   }
 
   private async settledReads(): Promise<ConnectionState> {
-    const state = await this.settledStatus();
-    if (state.status !== 'connected' || !state.account) {
-      return state;
+    for (;;) {
+      const state = await this.settledStatus();
+      if (state.status !== 'connected' || !state.account) {
+        return state;
+      }
+      await this.web.readsSettled();
+      if (!SETTLING.has(this.current.status)) {
+        return this.current;
+      }
     }
-    await this.web.readsSettled();
-    return this.current;
   }
 
   private settledStatus(): Promise<ConnectionState> {

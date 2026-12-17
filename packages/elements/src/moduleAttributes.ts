@@ -156,7 +156,7 @@ export function localeOf(element: HTMLElement): Locale {
   if (locale === null) {
     return 'en';
   }
-  if (locale in builtInModuleMessages) {
+  if (Object.hasOwn(builtInModuleMessages, locale)) {
     return locale as Locale;
   }
   console.error(`<${element.localName}> speaks ${Object.keys(builtInModuleMessages).join(', ')}, not ${locale}.`);

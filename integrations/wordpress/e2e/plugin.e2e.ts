@@ -182,3 +182,30 @@ test('a visitor with AI Wallet asks the chat and their model answers from the po
   expect(JSON.stringify(toolResult?.content)).toContain(POST_TITLE);
   await context.close();
 });
+
+test('get_post gives a long page in parts, each saying where the next one starts', async () => {
+  const client = await mcpClient();
+  const read = async (args: Record<string, unknown>) => client.callTool({ name: 'get_post', arguments: args });
+  const [page] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'refund' } })));
+  expect(page.title).toBe('Class questions');
+
+  const first = JSON.parse(toolText(await read({ id: page.id })));
+  expect(first.content).toHaveLength(8000);
+  expect(first.content).not.toContain('refund');
+  expect(first.next_start).toBe(8000);
+  const last = JSON.parse(toolText(await read({ id: page.id, start: first.next_start })));
+  expect(last.content).toMatch(/Cancel up to 48 hours before a class for a full refund\.$/);
+  expect(last.next_start).toBeUndefined();
+  expect(first.length).toBe(last.length);
+  expect(first.content.length + last.content.length).toBe(first.length);
+
+  const past = await read({ id: page.id, start: first.length });
+  expect(past.isError).toBe(true);
+  expect(toolText(past)).toBe(`This text has ${first.length} characters. Give a start below it.`);
+
+  // A text that fits in one part reads as before.
+  const search = await client.callTool({ name: 'search_posts', arguments: { query: 'starter' } });
+  const [starter] = JSON.parse(toolText(search));
+  expect(Object.keys(JSON.parse(toolText(await read({ id: starter.id }))))).not.toContain('length');
+  await client.close();
+});

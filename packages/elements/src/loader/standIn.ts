@@ -19,7 +19,7 @@ export interface StandIn {
 
 function copyOf(element: HTMLElement): LauncherMessages {
   const locale = element.getAttribute('locale') ?? 'en';
-  return builtInLauncherMessages[locale in builtInLauncherMessages ? locale as LauncherLocale : 'en'];
+  return builtInLauncherMessages[Object.hasOwn(builtInLauncherMessages, locale) ? locale as LauncherLocale : 'en'];
 }
 
 function labelOf(element: HTMLElement, variant: string, copy: LauncherMessages): string {
