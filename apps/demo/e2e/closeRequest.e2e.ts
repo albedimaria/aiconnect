@@ -7,8 +7,8 @@
 // answer, so the module's watcher receives no request for it, and the next Escape reaches the module's watcher.
 // A site's own <dialog> opened over the module takes the first Escape alone. On a screen 820 pixels wide the
 // panel sits beside the page and holds no watcher, so Back stays the browser's, and a site's dialog over the panel
-// or the popup still takes the first Escape alone. The dictation hears Chromium's
-// fake microphone and a played speech recognition.
+// or the popup still takes the first Escape alone, as do a dialog inside a site component's shadow root and a site's
+// popover menu. The dictation hears Chromium's fake microphone and a played speech recognition.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -254,4 +254,67 @@ for (const { form, opener, layer } of FORMS.slice(0, 2)) {
     await page.keyboard.press('Escape');
     await expect(page.locator(layer)).toBeHidden();
   });
+}
+
+// A modal <dialog> a site's component holds in its own shadow root, as Material Web's md-dialog renders it, opened on
+// a key of the site's own. At the document the key's target is the component's host element.
+async function openShadowDialog(page: Page) {
+  await page.evaluate(() => {
+    const host = document.createElement('site-modal');
+    const dialog = document.createElement('dialog');
+    dialog.id = 'shadow-dialog';
+    dialog.innerHTML = '<button>OK</button>';
+    host.attachShadow({ mode: 'open' }).append(dialog);
+    document.body.append(host);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'F2') {
+        dialog.showModal();
+      }
+    });
+  });
+  await page.keyboard.press('F2');
+  await expect(page.locator('#shadow-dialog')).toBeVisible();
+}
+
+// A popover menu of the site's own, opened on a key of the site's own with the focus on its item.
+async function openSitePopover(page: Page) {
+  await page.evaluate(() => {
+    const menu = document.createElement('div');
+    menu.id = 'site-popover';
+    menu.popover = 'auto';
+    menu.innerHTML = '<button>Menu item</button>';
+    document.body.append(menu);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'F2') {
+        menu.showPopover();
+        menu.querySelector('button')?.focus();
+      }
+    });
+  });
+  await page.keyboard.press('F2');
+  await expect(page.locator('#site-popover')).toBeVisible();
+}
+
+const SITE_LAYERS = [
+  { name: 'a dialog inside a site component\'s shadow root', open: openShadowDialog, site: '#shadow-dialog' },
+  { name: 'a site\'s popover menu', open: openSitePopover, site: '#site-popover' },
+];
+
+for (const { form, opener, layer } of FORMS.slice(0, 2)) {
+  for (const { name, open, site } of SITE_LAYERS) {
+    test(`on a screen 820 pixels wide, ${name} over the ${form} takes the first Escape alone`, async ({ page }) => {
+      await page.setViewportSize({ width: 820, height: 600 });
+      await page.goto(`/?module=${form}`);
+      await page.locator(opener).click();
+      await expect(page.locator(layer)).toBeVisible();
+      await open(page);
+
+      await page.keyboard.press('Escape');
+      await expect(page.locator(site)).toBeHidden();
+      await expect(page.locator(layer)).toBeVisible();
+
+      await page.keyboard.press('Escape');
+      await expect(page.locator(layer)).toBeHidden();
+    });
+  }
 }
