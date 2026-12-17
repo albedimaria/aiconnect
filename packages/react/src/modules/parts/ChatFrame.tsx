@@ -7,6 +7,8 @@ import type { ReactNode, RefObject } from 'react';
 import { attachmentsOn } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { pointsByTouch } from '../mediaQuery.ts';
+import { ALWAYS_SHOWN, ModuleLayer } from '../moduleLayer.ts';
+import type { ModuleLayerState } from '../moduleLayer.ts';
 import { ModuleField } from '../useFocusHandoff.ts';
 import type { AiModuleProps } from '../types.ts';
 import { AccountBadge } from './AccountBadge.tsx';
@@ -26,6 +28,8 @@ export interface ChatFrameProps {
   titleId: string;
   fieldRef: RefObject<HTMLTextAreaElement | null>;
   onClose?: () => void;
+  // The layer of a module that floats over the page, which hides with the conversation still mounted.
+  layer?: ModuleLayerState;
 }
 
 function RoundButton({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }) {
@@ -59,27 +63,29 @@ function FrameHeader({ chat, title, titleId, onClose, fieldRef }: Omit<ChatFrame
   );
 }
 
-export function ChatFrame({ module, chat, fieldRef, ...header }: ChatFrameProps) {
+export function ChatFrame({ module, chat, fieldRef, layer = ALWAYS_SHOWN, ...header }: ChatFrameProps) {
   const { moduleMessages, state } = useAiConnect();
   const account = state.status === 'connected' ? state.providerName : '';
   const policy = module.attachments;
   const attachments = useAttachments(attachmentsOn(policy) ? policy : undefined);
   return (
     <ModuleAnalytics.Provider value={module.analytics}>
-      <ModuleField.Provider value={fieldRef}>
-        <DropZone policy={attachments.policy} onFiles={attachments.add}>
-          <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
-          <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
-            toolLabels={module.toolLabels} renderToolResults={module.renderToolResults}
-            approvalDetails={module.approvalDetails} />
-          <Composer busy={chat.busy} held={Boolean(chat.pendingQuestion)}
-            placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
-            onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}
-            reads={chat.reads} account={account} dictation={chat.dictation}
-            voice={Boolean(policy) && policy?.voice !== false} draft={chat.draft} />
-          <ModuleFoot credit={module.credit}>{module.footer}</ModuleFoot>
-        </DropZone>
-      </ModuleField.Provider>
+      <ModuleLayer.Provider value={layer}>
+        <ModuleField.Provider value={fieldRef}>
+          <DropZone policy={attachments.policy} onFiles={attachments.add}>
+            <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
+            <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
+              toolLabels={module.toolLabels} renderToolResults={module.renderToolResults}
+              approvalDetails={module.approvalDetails} />
+            <Composer busy={chat.busy} held={Boolean(chat.pendingQuestion)}
+              placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
+              onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}
+              reads={chat.reads} account={account} dictation={chat.dictation}
+              voice={Boolean(policy) && policy?.voice !== false} draft={chat.draft} />
+            <ModuleFoot credit={module.credit}>{module.footer}</ModuleFoot>
+          </DropZone>
+        </ModuleField.Provider>
+      </ModuleLayer.Provider>
     </ModuleAnalytics.Provider>
   );
 }

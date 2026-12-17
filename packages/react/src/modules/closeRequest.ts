@@ -3,7 +3,8 @@
 // close it; without a watcher, Back leaves the page and the conversation is lost. The layer holds a
 // CloseWatcher (https://html.spec.whatwg.org/multipage/interaction.html#the-closewatcher-interface) while
 // it is open, and the browser sends the request to the watcher made last, so a lightbox over a module
-// closes first, and the connect window, a <dialog> with a watcher of its own, closes before both.
+// closes first, the dictation bar's watcher cancels the dictation before the module closes, and the connect
+// window, a <dialog> with a watcher of its own, closes before all of them.
 // The module's watcher takes Escape too, so a site's own <dialog> opened over the module closes first and
 // alone. The browser sends no close request for a cancelled Escape, so the module cancels an input method's
 // Escape (inputMethod.ts), and the lightbox and the dictation bar cancel the Escape they answer themselves: one

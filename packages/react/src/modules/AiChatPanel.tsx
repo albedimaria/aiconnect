@@ -19,7 +19,7 @@ export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
   const { moduleMessages } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'panel' });
   const {
-    open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId,
+    open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
   } = useOverlay(props, 'phone', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
   const title = props.title ?? moduleMessages.title;
@@ -32,7 +32,7 @@ export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
       <section ref={layerRef} id={layerId} className={moduleClass('panel', props.className)}
         dir={moduleMessages.dir} role="dialog" aria-labelledby={titleId} tabIndex={-1} hidden={!open}>
         <ChatFrame module={props} chat={chat} title={title} titleId={titleId} fieldRef={fieldRef}
-          onClose={close} />
+          onClose={close} layer={layer} />
       </section>
     </>
   );

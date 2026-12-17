@@ -18,7 +18,7 @@ export function AiChatPage({ ref, ...props }: AiChatPageProps) {
   const { moduleMessages, isPickerOpen } = useAiConnect();
   const chat = useModuleChat({ ...props, variant: 'page' });
   const {
-    open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId,
+    open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer,
   } = useOverlay(props, 'always', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
   // The connect window opens over the page mode and keeps the focus while it is open.
@@ -35,7 +35,7 @@ export function AiChatPage({ ref, ...props }: AiChatPageProps) {
         hidden={!open}>
         <div className="aic-page-column">
           <ChatFrame module={props} chat={chat} title={title} titleId={titleId} fieldRef={fieldRef}
-            onClose={close} />
+            onClose={close} layer={layer} />
         </div>
       </section>
     </>

@@ -5,11 +5,12 @@
 // timer either way, and the recording ends on its own after 15 seconds of silence or 2 minutes, or once the
 // browser's recognition will not go on listening.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { Dictation, DictationEvent } from '@tensorpass/aiconnect';
 import type { ModuleMessages } from '../../../messages.ts';
 import { useModuleCopy } from '../../../ModuleCopyContext.ts';
+import { ModuleLayer } from '../../moduleLayer.ts';
 import { startCapture } from './audioCapture.ts';
 import { recognitionClass, startBrowserSpeech } from './browserSpeech.ts';
 import { dictationLanguage } from './dictationLanguage.ts';
@@ -142,6 +143,20 @@ function useRecordingEnd(recordingRef: RefObject<Recording | null>, reset: () =>
   return { error, setError, end, fail };
 }
 
+// A module that hides keeps its conversation mounted (moduleLayer.ts), so a recording that still listens ends here
+// as Cancel ends it: the microphone never listens while the visitor cannot see that it does, however the module was
+// closed. After Done the microphone is already closed and the words are being written, so they land in the question
+// box for the next opening.
+function useEndWhenHidden(recordingRef: RefObject<Recording | null>, end: () => void) {
+  const { shown } = useContext(ModuleLayer);
+  useEffect(() => {
+    const recording = recordingRef.current;
+    if (!shown && recording && !recording.stopping) {
+      end();
+    }
+  }, [shown, end, recordingRef]);
+}
+
 export function useDictation(dictation: Dictation | null, onFinal: (text: string) => void) {
   const { locale } = useModuleCopy();
   const { view, written, write, level, status, reset } = useDictationView();
@@ -200,6 +215,7 @@ export function useDictation(dictation: Dictation | null, onFinal: (text: string
   useEffect(() => {
     autoStop.current = () => void stop();
   }, [stop]);
+  useEndWhenHidden(recording, end);
 
   return { ...view, error, start, stop, cancel: end, dismissError: () => setError(null) };
 }

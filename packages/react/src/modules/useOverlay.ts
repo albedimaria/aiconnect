@@ -5,7 +5,7 @@
 // useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module keeps whether it is open beside
 // its conversation, and opens again on the next page where it leaves that page usable.
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import { useAiConnect } from '../AiConnectProvider.tsx';
 import { hasCloseWatcher, useCloseRequest } from './closeRequest.ts';
@@ -131,5 +131,6 @@ export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: Kep
   useCloseRequest(watched, close);
   useReopen(kept, covers, setOpen);
   useFocusOnOpen(open, { layerRef, fieldRef, launcherRef });
-  return { open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId };
+  const layer = useMemo(() => ({ shown: open, watched }), [open, watched]);
+  return { open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId, layer };
 }
