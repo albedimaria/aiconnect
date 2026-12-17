@@ -1,7 +1,8 @@
 // The second factor and the second person in the hook (U9): a card at the factor's step takes a code, checks it while
 // it shows no buttons, and runs the call with the site's token; a wrong code leaves the call declined with the site's
-// reason; a call handed to a second person keeps its card with the ticket, which the chat follows once rendered, so
-// the card shows the second person's approval with the result, a refusal, the visitor's withdrawal or the expiry.
+// reason; an answer the step did not offer declines the call with no check; a call handed to a second person keeps
+// its card with the ticket, which the chat follows once rendered, so the card shows the second person's approval with
+// the result, a refusal, the visitor's withdrawal or the expiry.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -130,6 +131,28 @@ test('a wrong code leaves the call declined with the site\'s reason, and runs no
   assert.deepEqual(ran, []);
 });
 
+test('an answer the factor\'s step did not offer settles the card declined at once, and checks no factor', async () => {
+  const { tools, ran } = shop();
+  connect(callingSession(REFUND).session);
+  const checked: string[] = [];
+  const site = codeSite();
+  const verifyAction: ApprovalPolicy['verifyAction'] = async (request) => {
+    checked.push(request.call.id);
+    return site.verifyAction!(request);
+  };
+  const policy: ApprovalPolicy = { mode: 'trust', rules: [{ tool: 'refund_order', effect: 'verify' }], factor: 'code',
+    verifyAction };
+  const chat = useAiChat({ system: 'You run a shop.', tools, approval: policy });
+  const sent = chat.send('Refund order 7');
+  await until(() => Boolean(turns().at(-1)?.tools[0]?.decide));
+  turns()[0].tools[0].decide?.('approve');
+  assert.equal(turns()[0].tools[0].approval?.checking, undefined);
+  await sent;
+  assert.equal(turns()[0].tools[0].approval?.status, 'declined');
+  assert.deepEqual(checked, []);
+  assert.deepEqual(ran, []);
+});
+
 // A site whose second person decides when the test says, and which notes each withdrawal.
 function cosignSite() {
   const withdrawn: string[] = [];
@@ -212,4 +235,25 @@ test('a ticket settles as refused, or expires at its time when the second person
   assert.equal(later(), 'cosigning');
   context.mock.timers.tick(30 * 24 * 60 * 60_000 - 2_147_483_647);
   assert.equal(later(), 'expired');
+});
+
+// From the audit of 15 December 2026: a ticket with no id, as a kept conversation changed by hand may hold, matched
+// every card without a ticket, so its outcome marked them all cosigned.
+test('a ticket with no id settles its own card and no other card of the conversation', async () => {
+  const held = { approver: 'Dana', expiresAt: Date.now() + 60_000 } as CosignTicket;
+  let state: ChatTurn[] = [{ question: 'q', answer: '', tools: [
+    { call: REFUND, result: null, approval: { status: 'declined' } },
+    { call: { id: 's1', name: 'search_books', arguments: {} }, result: 'found' },
+    { call: DELETE, result: null, approval: { status: 'cosigning', ticket: held } },
+    { call: { id: 'd2', name: 'delete_order', arguments: {} }, result: null,
+      approval: { status: 'cosigning', ticket: { ...held, id: 'c2' } } },
+  ] }];
+  const setTurns = (change: ChatTurn[] | ((current: ChatTurn[]) => ChatTurn[])) => {
+    state = typeof change === 'function' ? change(state) : change;
+  };
+  followTicket({ ticket: held, policy: { cosignOutcome: async () => ({ status: 'approved', result: 'deleted' }) },
+    setTurns, controller: new AbortController() });
+  await until(() => state[0].tools[2].approval?.status === 'cosigned');
+  assert.deepEqual(state[0].tools.map((tool) => tool.approval?.status ?? 'none'),
+    ['declined', 'none', 'cosigned', 'cosigning']);
 });

@@ -24,7 +24,7 @@ import type {
   AssistantMessage, ChatGuard, ChatMessage, ProviderSession, ToolCall,
 } from '@tensorpass/aiconnect';
 import { blocked } from '@tensorpass/aiconnect/approval';
-import { withInterruptedResults } from './interruptedCalls.ts';
+import { interruptedResult, withInterruptedResults } from './interruptedCalls.ts';
 
 // The id the conversation loop gives a blocked call the visitor allowed anyway, the block holding the call's own id
 // (toolLoop.ts). The record saves the call under it until the next request carries the loop's own messages.
@@ -53,6 +53,9 @@ export class RunRecord {
   private readonly sentIds = new Map<string, string>();
   // The answer saved since the last request, whose calls may not have started.
   private lastReply: AssistantMessage | null = null;
+  // The calls an earlier run left without a result, whose results the run asks the source for, by id: the
+  // conversation holds them.
+  private readonly resumed = new Map<string, ToolCall>();
   private readonly writes: RecordWrites;
 
   constructor(writes: RecordWrites) {
@@ -71,10 +74,20 @@ export class RunRecord {
     this.writes.settle();
   }
 
+  // The calls the run asks the source to resume, which an earlier run left without a result.
+  resuming(calls: ToolCall[]): void {
+    for (const call of calls) {
+      this.resumed.set(call.id, call);
+    }
+  }
+
   // A call about to run. A call no saved answer holds is the one the visitor allowed anyway, which the loop runs
-  // under an id of its own in an answer of its own.
+  // under an id of its own in an answer of its own, unless the run resumes it: the conversation holds it.
   started(call: ToolCall): void {
     this.settledIds.add(call.id);
+    if (this.resumed.has(call.id)) {
+      return;
+    }
     const saved = this.entries.some((message) => message.role === 'assistant'
       && message.toolCalls?.some((each) => each.id === call.id));
     if (!saved) {
@@ -116,8 +129,10 @@ export class RunRecord {
   }
 
   // The end of a run that failed or stopped: the calls of the last answer that neither started nor were blocked leave
-  // it, and each call that started without a result gets the interrupted result.
-  interrupted(): void {
+  // it, and each call that started without a result gets the interrupted result, a resumed one included, unless the
+  // run leaves them waiting (`leavesWaiting`): a chat that left the page leaves them to the page that shows it next,
+  // which asks the source to resume them.
+  interrupted(leavesWaiting = false): void {
     const reply = this.lastReply;
     this.lastReply = null;
     const settled = reply?.toolCalls?.filter((call) => this.settledIds.has(call.id)) ?? [];
@@ -128,7 +143,13 @@ export class RunRecord {
     } else if (reply && settled.length < reply.toolCalls!.length) {
       entries = entries.map((message) => (message === reply ? { ...reply, toolCalls: settled } : message));
     }
-    this.save(withInterruptedResults(entries));
+    if (leavesWaiting) {
+      this.save(entries);
+      return;
+    }
+    const answered = new Set(entries.flatMap((message) => (message.role === 'tool' ? [message.toolCallId] : [])));
+    const waited = [...this.resumed.values()].filter((call) => !answered.has(call.id)).map(interruptedResult);
+    this.save(withInterruptedResults([...entries, ...waited]));
   }
 
   // The calls of the last answer saved, which the turn may not show yet.

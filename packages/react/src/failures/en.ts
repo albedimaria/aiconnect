@@ -9,6 +9,10 @@ export const enFailures: FailureMessages = {
       + '{wallet}, or wait for next month.',
     plan_level_not_included: 'Your TensorPass plan does not include this level of intelligence. Pick another level '
       + 'in {wallet}, or move up to a larger plan.',
+    free_used: 'You have used the free answers on this site. Sign in to keep asking.',
+    free_busy: 'The free answers are paused on this site for today. Sign in to keep asking.',
+    free_refused: 'Free answers are not available here. Sign in to keep asking.',
+    free_week_used: 'You have used this week\'s free answers. Choose a TensorPass plan to keep asking.',
     account_signed_out: '{account} signed you out. Sign in to {account} again in {wallet}, then try again.',
     account_key_invalid: 'Your {account} API key was refused. Replace it in {wallet}, then try again.',
     account_no_credit: 'Your {account} account has no credit left. Add credit with {account}, or choose another '

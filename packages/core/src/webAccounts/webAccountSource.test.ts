@@ -111,6 +111,17 @@ const until = (changes: ConnectionState[], status: string) => new Promise<Connec
   check();
 });
 
+// The state without TensorPass's free answers, which every page of a site with a site key offers
+// (freeAnswers.test.ts covers them).
+function withoutFree(state: ConnectionState): ConnectionState {
+  if (state.status !== 'noWallet') {
+    return state;
+  }
+  const rest = { ...state };
+  delete rest.free;
+  return rest;
+}
+
 const stateIn = (popup: { location: { href: string } }) => new URL(popup.location.href).searchParams.get('state');
 
 test('TensorPass comes first with a site key, and OpenRouter is offered to every site', () => {
@@ -119,6 +130,15 @@ test('TensorPass comes first with a site key, and OpenRouter is offered to every
   const plain = new WebAccountSource({ options: {}, onChange: () => undefined, store: new WebAccountStore(null) });
   assert.deepEqual(plain.ids, ['openrouter']);
 });
+
+test('a site with a site key offers the free answers while no account is signed in, and a site without one none',
+  () => {
+    installBrowser({ href: `${ORIGIN}/books` });
+    const state = source().web.state();
+    assert.equal(state.status === 'noWallet' && state.free?.session?.model, 'free');
+    const plain = new WebAccountSource({ options: {}, onChange: () => undefined, store: new WebAccountStore(null) });
+    assert.deepEqual(plain.state(), { status: 'noWallet' });
+  });
 
 test('a popup sign in comes back through the callback page and connects the account', async () => {
   const browser = installBrowser({ href: `${ORIGIN}/books?page=2#top` });
@@ -163,7 +183,7 @@ test('cancel closes the popup and ends the sign in; an answer after it is ignore
   await opener.web.signIn('openrouter');
   opener.web.cancel();
   assert.equal(browser.popups[0].closed, true);
-  assert.deepEqual(opener.web.state(), { status: 'noWallet' });
+  assert.deepEqual(withoutFree(opener.web.state()), { status: 'noWallet' });
   const state = new URL(browser.popups[0].location.href).searchParams.get('state');
   browser.deliver({ type: 'aiconnect:sign-in', state, code: 'late' }, ORIGIN);
   await new Promise((resolve) => setTimeout(resolve, 5));
@@ -235,7 +255,7 @@ test('a new sign in clears the key page, and a TensorPass sign out revokes its t
   browser.deliver({ type: 'aiconnect:sign-in', state: stateIn(browser.popups[0]), code: 'code-1' }, ORIGIN);
   await until(page.changes, 'connected');
   await page.web.signOut();
-  assert.deepEqual(page.web.state(), { status: 'noWallet' });
+  assert.deepEqual(withoutFree(page.web.state()), { status: 'noWallet' });
   assert.equal(calls.at(-1), 'https://gateway.test/oauth/revoke');
 });
 
@@ -301,7 +321,7 @@ test('focus back with the popup gone leaves the waiting step, and a late answer 
   assert.equal(opener.web.state().status, 'signingIn');
   browser.popups[0].closed = true;
   window.dispatchEvent(new Event('focus'));
-  assert.deepEqual(opener.web.state(), { status: 'noWallet' });
+  assert.deepEqual(withoutFree(opener.web.state()), { status: 'noWallet' });
   browser.deliver({ type: 'aiconnect:sign-in', state, code: 'late-but-real' }, ORIGIN);
   await until(opener.changes, 'connected');
   assert.equal(opener.store.read()?.account, 'openrouter');
@@ -397,11 +417,11 @@ test('a sign out during the code exchange ends the sign in and saves no key', as
 
   await opener.web.signOut();
   assert.equal(first.signal?.aborted, true);
-  assert.deepEqual(opener.web.state(), { status: 'noWallet' });
+  assert.deepEqual(withoutFree(opener.web.state()), { status: 'noWallet' });
   first.answer?.(Response.json({ key: 'sk-or-late' }));
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(opener.store.read(), null);
-  assert.deepEqual(opener.web.state(), { status: 'noWallet' });
+  assert.deepEqual(withoutFree(opener.web.state()), { status: 'noWallet' });
 });
 
 test('a sign in started again while the first computes its challenge keeps the new popup open', async () => {

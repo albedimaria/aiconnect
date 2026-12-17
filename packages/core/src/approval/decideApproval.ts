@@ -55,15 +55,19 @@ export function namesTool(pattern: string | RegExp, name: string): boolean {
   return new RegExp(`^${pattern.split('*').map(escaped).join('.*')}$`).test(name);
 }
 
-// A `when` that throws matches the rules that hold a call back and misses the rule that lets it through.
+// A `when` is read fail closed. A rule that lets a call through matches only when its predicate returns exactly true,
+// and a rule that holds a call back matches unless its predicate returns exactly false, so a predicate that throws or
+// returns anything else, such as `1`, `'yes'`, `{}`, `undefined` or `null`, asks more.
 function argumentsMatch(rule: ApprovalRule, args: Record<string, unknown>): boolean {
   if (!rule.when) {
     return true;
   }
+  const letsThrough = rule.effect === 'allow';
   try {
-    return rule.when(args) === true;
+    const answer: unknown = rule.when(args);
+    return letsThrough ? answer === true : answer !== false;
   } catch {
-    return rule.effect !== 'allow';
+    return !letsThrough;
   }
 }
 

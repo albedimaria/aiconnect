@@ -10,6 +10,13 @@ export const WALLET_FAILURE_CODES = [
   'plan_inactive',
   'plan_budget_spent',
   'plan_level_not_included',
+  // TensorPass's free answers, for a site that set its site key (freeAnswers/freeAnswers.ts): the visitor's answers on
+  // the site are used, the free answers are paused for the day, they are not available to this visitor, or the week's
+  // answers of a TensorPass account without a plan are used.
+  'free_used',
+  'free_busy',
+  'free_refused',
+  'free_week_used',
   // The account that answers: its sign in was refused, its API key was refused, it has no credit left, it reached
   // its provider's limit for now, or the conversation is longer than its model reads.
   'account_signed_out',
@@ -98,6 +105,11 @@ const PROVIDER_CODES: Record<string, WalletFailureCode> = {
   plan_inactive: 'plan_inactive',
   plan_budget_spent: 'plan_budget_spent',
   plan_level_not_included: 'plan_level_not_included',
+  plan_free_used: 'free_used',
+  plan_free_busy: 'free_busy',
+  plan_free_refused: 'free_refused',
+  plan_free_pass_required: 'free_refused',
+  plan_free_week_used: 'free_week_used',
   plan_token_invalid: 'account_signed_out',
   plan_session_ended: 'account_signed_out',
   plan_rate_limited: 'account_limit',

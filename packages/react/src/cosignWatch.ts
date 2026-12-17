@@ -23,11 +23,22 @@ export function waitingTickets(turns: ChatTurn[]): CosignTicket[] {
     .flatMap(({ approval }) => (approval?.status === 'cosigning' && approval.ticket ? [approval.ticket] : []));
 }
 
+// Whether the activity holds `ticket`: the ticket itself, or a ticket with the same id. An id that is not a non empty
+// text, as a kept conversation changed by hand may hold, matches no other card, so the ticket's outcome settles its own
+// card alone.
+function holdsTicket(activity: ToolActivity, ticket: CosignTicket): boolean {
+  const held = activity.approval?.ticket;
+  if (held === undefined) {
+    return false;
+  }
+  return held === ticket || (typeof ticket.id === 'string' && ticket.id !== '' && held.id === ticket.id);
+}
+
 // The turns with the activity of `ticket` changed.
 function withTicket(turns: ChatTurn[], ticket: CosignTicket, change: (activity: ToolActivity) => ToolActivity) {
   return turns.map((turn) => ({
     ...turn,
-    tools: turn.tools.map((activity) => (activity.approval?.ticket?.id === ticket.id ? change(activity) : activity)),
+    tools: turn.tools.map((activity) => (holdsTicket(activity, ticket) ? change(activity) : activity)),
   }));
 }
 

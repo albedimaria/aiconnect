@@ -1,26 +1,30 @@
 // One socket between the page and the TensorPass app on the phone's loopback. Any app on the phone can listen on
 // a port of LOCAL_PORTS (localPorts.ts) before TensorPass does, so the page takes the app at its word only once
 // it proves it holds the session's keys. The page opens each socket with a challenge of its own, and the app's
-// first frame is its hello in clear JSON, `{ "type": "hello", "key": <its public key>, "version": 2, "proof" }`,
-// whose proof signs that challenge and the port with a key only the session's two sides derive (frameCipher.ts).
-// The page then sends its first sealed frame, `{ ready: true }`, which proves the page to the app in turn, and
-// the socket is ready once the app answers with its own. An app that sends `alive` events for the requests it
-// works on says so in that answer, `{ ready: true, liveness: 1 }`, sealed where no other app can forge it, and
-// the wallet then limits how long a request waits in silence (requestLiveness.ts). Each side numbers its sealed
-// frames from 1, and the page closes the socket on a frame that fails to open or whose number is not one more than
-// the last.
+// first frame is its hello in clear JSON,
+// `{ "type": "hello", "key": <its public key>, "version": 2, "proof", "originProof": 1 }`, whose proof signs that
+// challenge and the port with a key only the session's two sides derive (frameCipher.ts), and whose `originProof`
+// says the app checks the page's proof of the site's origin. The page then sends its first sealed frame,
+// `{ ready: true }` with that proof (originBinding.ts), which proves the page to the app in turn, and the socket is
+// ready once the app answers with its own. An app that sends `alive` events for the requests it works on says so in
+// that answer, `{ ready: true, liveness: 1 }`, sealed where no other app can forge it, and the wallet then limits how
+// long a request waits in silence (requestLiveness.ts). Each side numbers its sealed frames from 1, and the page
+// closes the socket on a frame that fails to open or whose number is not one more than the last.
 // Sealing and opening are asynchronous, so the channel chains them: frames leave and arrive in their order.
 // The page tries the ports one at a time and keeps the first whose app completes this handshake in time, so
 // another app holding a port, silent or answering, only makes the page move on to the next port. Until the first
 // release after 28 December 2026, the page also takes an app of protocol 1, whose hello proves nothing, once it
-// seals an answer and when no port proves the session (protocolOneTransition.ts).
+// seals an answer and when no port proves the session, and sends an app whose hello declares no `originProof` a
+// ready frame without proof (protocolOneTransition.ts).
 
 import {
   CHALLENGE_BYTES, deriveConnectionKeys, helloProven, openFrame, publicPointOf, randomBytes, sealFrame, toBase64url,
 } from './frameCipher.ts';
 import { LOCAL_CONNECT_SOURCES, LOCAL_PORTS } from './localPorts.ts';
 import type { LocalSession } from './localSession.ts';
-import { isProtocolOneHello, ProtocolOneFallback } from './protocolOneTransition.ts';
+import { ORIGIN_PROOF_VERSION } from './originBinding.ts';
+import type { ReadyFrame } from './originBinding.ts';
+import { isProtocolOneHello, ProtocolOneFallback, READY_WITHOUT_PROOF } from './protocolOneTransition.ts';
 
 // How long the handshake may take, counted from the socket's opening, or from the moment the browser says the
 // site may reach the loopback when that comes first. Before that, Chrome may hold the opening while it asks the
@@ -36,6 +40,18 @@ export interface ChannelEvents {
   onClose(channel: LocalChannel): void;
 }
 
+// The page's ready frame for a socket whose app proved itself with the public key `appPoint`.
+export type ReadyFrameOf = (appPoint: Uint8Array<ArrayBuffer>) => Promise<ReadyFrame>;
+
+// What a page needs to open a channel to the app: its session, the channel's events, how it reaches the ports, and
+// its ready frame.
+export interface ChannelRequest {
+  session: LocalSession;
+  events: ChannelEvents;
+  opener: ChannelOpener;
+  readyFrame: ReadyFrameOf;
+}
+
 // How the page reaches the app's ports: it opens a socket, and learns when the browser lets the site reach the
 // loopback, from a listener that the returned function stops.
 export interface ChannelOpener {
@@ -49,20 +65,19 @@ interface ChannelSetup {
   port: number;
   challenge: Uint8Array<ArrayBuffer>;
   events: ChannelEvents;
+  readyFrame: ReadyFrameOf;
 }
 
-interface PortAttempt {
+interface PortAttempt extends ChannelRequest {
   port: number;
   source: string;
-  session: LocalSession;
-  events: ChannelEvents;
-  opener: ChannelOpener;
 }
 
-// The proof is null in a hello of protocol 1.
+// The proof is null in a hello of protocol 1. `checksOrigin` when the hello declares the origin proof.
 interface AppHello {
   point: Uint8Array<ArrayBuffer>;
   proof: string | null;
+  checksOrigin: boolean;
 }
 
 // `hello` until the app's hello is proven, `confirming` until the app answers the page's ready frame, then `open`
@@ -78,15 +93,16 @@ function appHelloOf(text: unknown): AppHello | null {
     return null;
   }
   try {
-    const hello = JSON.parse(text) as { type?: unknown; key?: unknown; version?: unknown; proof?: unknown } | null;
+    const hello = JSON.parse(text) as
+      { type?: unknown; key?: unknown; version?: unknown; proof?: unknown; originProof?: unknown } | null;
     if (hello?.type !== 'hello') {
       return null;
     }
     const point = publicPointOf(hello.key);
     if (point && hello.version === PROTOCOL_VERSION && typeof hello.proof === 'string') {
-      return { point, proof: hello.proof };
+      return { point, proof: hello.proof, checksOrigin: hello.originProof === ORIGIN_PROOF_VERSION };
     }
-    return point && isProtocolOneHello(hello) ? { point, proof: null } : null;
+    return point && isProtocolOneHello(hello) ? { point, proof: null, checksOrigin: false } : null;
   } catch {
     return null;
   }
@@ -260,10 +276,11 @@ export class LocalChannel {
     if (!await helloProven(keys.hello, challenge, port, hello.proof)) {
       throw new Error('The hello does not prove the session\'s keys');
     }
+    const ready = hello.checksOrigin ? await this.setup.readyFrame(hello.point) : READY_WITHOUT_PROOF;
     if (this.phase === 'hello') {
       this.key = keys.frame;
       this.phase = 'confirming';
-      this.seal({ ready: true });
+      this.seal(ready);
     }
   }
 
@@ -291,7 +308,8 @@ export class LocalChannel {
 }
 
 // The channel of one port, ready or not, with the handshake's time limit started once no prompt holds it.
-async function tryPort({ port, source, session, events, opener }: PortAttempt): Promise<LocalChannel | null> {
+async function tryPort(attempt: PortAttempt): Promise<LocalChannel | null> {
+  const { port, source, session, events, opener, readyFrame } = attempt;
   const challenge = randomBytes(CHALLENGE_BYTES);
   let socket: WebSocket;
   try {
@@ -299,7 +317,7 @@ async function tryPort({ port, source, session, events, opener }: PortAttempt): 
   } catch {
     return null;
   }
-  const channel = new LocalChannel({ socket, session, port, challenge, events });
+  const channel = new LocalChannel({ socket, session, port, challenge, events, readyFrame });
   const stopWaiting = opener.whenGranted(() => channel.limitHandshake());
   const ready = await channel.ready;
   stopWaiting();
@@ -310,12 +328,10 @@ async function tryPort({ port, source, session, events, opener }: PortAttempt): 
  * The channel of the first port whose app proves this session, else of the first port whose app said a hello of
  * protocol 1 and sealed an answer to the page's probe, or null when none did.
  */
-export async function openChannel(
-  session: LocalSession, events: ChannelEvents, opener: ChannelOpener,
-): Promise<LocalChannel | null> {
+export async function openChannel(request: ChannelRequest): Promise<LocalChannel | null> {
   const fallback = new ProtocolOneFallback();
   for (const [index, port] of LOCAL_PORTS.entries()) {
-    const channel = await tryPort({ port, source: LOCAL_CONNECT_SOURCES[index], session, events, opener });
+    const channel = await tryPort({ ...request, port, source: LOCAL_CONNECT_SOURCES[index] });
     if (channel?.proven) {
       fallback.drop();
       return channel;

@@ -2,11 +2,16 @@
 // played in Node for the demo's end to end tests: it reads the hand over's intent address, listens on the
 // phone's loopback, accepts the WebSocket handshake of the session only from the page's own origin and with a
 // challenge, greets the page with its public key and the proof of the challenge on its port, waits for the page's
-// ready frame and answers it, opens the page's sealed frames and answers the wallet's window protocol. Its
-// cryptography uses node:crypto's own ECDH, HKDF, HMAC and AES-GCM, apart from the SDK's WebCrypto code it tests.
+// ready frame and answers it once it proves the page's origin, opens the page's sealed frames and answers the
+// wallet's window protocol. A hand over that names no origin binding the app keeps gets a landing: the site's home
+// page with the session and a one time code in its fragment, which the test opens in the browser as the app
+// does, and whose page proves the code and gives the binding the app then keeps. Its cryptography uses
+// node:crypto's own ECDH, HKDF, HMAC and AES-GCM, apart from the SDK's WebCrypto code it tests.
 // With protocol 1, it plays the app 0.2.2 on Google Play for the transition to protocol 2 decided on 14 December
-// 2026: it reads no challenge, greets with its public key alone and takes the page's first sealed frame as a
-// request, as the app did before protocol 2.
+// 2026: it reads no challenge, greets with its public key alone, opens no landing and takes the page's first sealed
+// frame as a request, as the app did before protocol 2. Without the origin proof, it plays the app 0.2.4, which
+// speaks protocol 2, declares no `originProof` in its hello, opens no landing and takes the ready frame
+// `{ ready: true }` alone, as the page still sends it until the first release after 28 December 2026.
 // With liveness, the app declares `liveness: 1` in its sealed ready answer, sends `alive` for a request as soon as
 // it accepts it, and sends it again for every running request each time the test calls keepAlive, which the test
 // does after it moves the page's clock 15 seconds on, as the app does every 15 seconds. A frozen app answers no
@@ -25,6 +30,7 @@ const INTENT = /^intent:\/\/tensorpass\.app\/open\?(.+)#Intent;scheme=https;pack
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const FRAME_INFO = 'tensorpass local connection v1';
 const HELLO_INFO = 'tensorpass local connection v2 hello';
+const ORIGIN_INFO = 'tensorpass local connection v2 origin';
 const CHALLENGE_BYTES = 16;
 const TEXT = 0x1;
 const CLOSE = 0x8;
@@ -33,6 +39,15 @@ export interface HandOver {
   url: string;
   session: string;
   key: string;
+  binding: string | null;
+}
+
+// The page's first sealed frame.
+interface ReadyFrame {
+  ready?: unknown;
+  binding?: unknown;
+  proof?: unknown;
+  secret?: unknown;
 }
 
 export interface PlayedRequest {
@@ -44,15 +59,21 @@ export interface PlayedRequest {
 // The events the app answers a request with, in order, each sent once the previous promise settles.
 export type RequestPlay = (request: PlayedRequest) => AsyncIterable<object>;
 
-// The protocol of the local connection the app speaks, and whether it declares the liveness events.
+// The protocol of the local connection the app speaks, whether it checks the page's origin proof, whether it
+// declares the liveness events, and the origin bindings it keeps from an earlier hand over.
 export interface PlayedOptions {
   protocol?: 1 | 2;
+  originProof?: boolean;
   liveness?: boolean;
+  bindings?: Map<string, Buffer>;
 }
 
 export function handOverOf(address: string): HandOver {
   const query = new URLSearchParams(INTENT.exec(address)?.[1] ?? '');
-  return { url: query.get('url') ?? '', session: query.get('session') ?? '', key: query.get('key') ?? '' };
+  return {
+    url: query.get('url') ?? '', session: query.get('session') ?? '', key: query.get('key') ?? '',
+    binding: query.get('binding'),
+  };
 }
 
 // The answer that opens a socket whose handshake is `request`.
@@ -112,9 +133,16 @@ export class PlayedTensorPassApp {
   readonly origins: string[] = [];
   // Every message the page sent, opened.
   readonly received: unknown[] = [];
+  // The origin bindings the app keeps, by id, which the next hand over's app is given.
+  readonly bindings: Map<string, Buffer>;
+  // The site's home page with the session and the code, which the app opens in the browser, for a hand over that
+  // names no binding the app keeps.
+  readonly landing: string | null;
+  private code: Buffer | null;
   private readonly handOver: HandOver;
   private readonly play: RequestPlay;
   private readonly protocol: 1 | 2;
+  private readonly originProof: boolean;
   private readonly liveness: boolean;
   private readonly ecdh = createECDH('prime256v1');
   private readonly key: Buffer;
@@ -132,11 +160,20 @@ export class PlayedTensorPassApp {
   private readonly requestWaiters: (() => void)[] = [];
   private readonly closeWaiters: (() => void)[] = [];
 
-  constructor(handOver: HandOver, play: RequestPlay, { protocol = 2, liveness = false }: PlayedOptions = {}) {
+  constructor(handOver: HandOver, play: RequestPlay, options: PlayedOptions = {}) {
+    const { protocol = 2, liveness = false, bindings = new Map<string, Buffer>() } = options;
+    const { originProof = protocol === 2 } = options;
     this.handOver = handOver;
     this.play = play;
     this.protocol = protocol;
+    this.originProof = originProof;
     this.liveness = liveness;
+    this.bindings = bindings;
+    const bound = !originProof || (handOver.binding !== null && bindings.has(handOver.binding));
+    this.code = bound ? null : randomBytes(32);
+    const home = new URL('/', handOver.url);
+    home.hash = `tensorpass-bind=${handOver.session}.${this.code?.toString('base64url')}`;
+    this.landing = this.code ? home.href : null;
     this.ecdh.generateKeys();
     const secret = this.ecdh.computeSecret(Buffer.from(handOver.key, 'base64url'));
     const salt = Buffer.from(handOver.session, 'base64url');
@@ -153,6 +190,11 @@ export class PlayedTensorPassApp {
   close(): Promise<void> {
     this.socket?.destroy();
     return new Promise((resolve) => this.server.close(() => resolve()));
+  }
+
+  // Closes the open socket, as the app closes the landing's once it kept the binding and closed its Custom Tab.
+  endSocket(): void {
+    this.socket?.destroy();
   }
 
   /** The first request of `method` the page sent. */
@@ -218,7 +260,8 @@ export class PlayedTensorPassApp {
     const port = Buffer.alloc(2);
     port.writeUInt16BE((this.server.address() as AddressInfo).port);
     const proof = createHmac('sha256', this.helloKey).update(Buffer.concat([challenge, port])).digest('base64url');
-    return { type: 'hello', key, version: 2, proof };
+    const hello = { type: 'hello', key, version: 2, proof };
+    return this.originProof ? { ...hello, originProof: 1 } : hello;
   }
 
   private receive(chunk: Buffer): void {
@@ -256,11 +299,33 @@ export class PlayedTensorPassApp {
       void this.answer(message);
       return;
     }
-    if ((message as { ready?: unknown }).ready !== true) {
-      throw new Error('The page\'s first sealed frame is not its ready frame');
+    const taken = this.originProof ? this.originProven(message as ReadyFrame)
+      : JSON.stringify(message) === JSON.stringify({ ready: true });
+    if (!taken) {
+      this.socket?.end();
+      return;
     }
     this.confirmed = true;
     this.send(this.liveness ? { ready: true, liveness: 1 } : { ready: true });
+  }
+
+  // Whether the ready frame proves the landing's code, whose binding the app then keeps, or a binding the app keeps,
+  // for the session and the app's key.
+  private originProven(ready: ReadyFrame): boolean {
+    if (ready.ready !== true || typeof ready.binding !== 'string' || typeof ready.proof !== 'string') {
+      return false;
+    }
+    const key = this.code ?? this.bindings.get(ready.binding);
+    const signed = Buffer.concat([Buffer.from(ORIGIN_INFO), Buffer.from(this.handOver.session, 'base64url'),
+      this.ecdh.getPublicKey()]);
+    if (!key || createHmac('sha256', key).update(signed).digest('base64url') !== ready.proof) {
+      return false;
+    }
+    if (this.code && typeof ready.secret === 'string') {
+      this.bindings.set(ready.binding, Buffer.from(ready.secret, 'base64url'));
+      this.code = null;
+    }
+    return true;
   }
 
   private async answer(message: unknown): Promise<void> {

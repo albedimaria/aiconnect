@@ -27,7 +27,9 @@ export function noticeText({ ruleUrl }) {
       + ' review, including friends, and a new commit needs the two approvals again.',
     '',
     'To review it: click Details next to the Peer review check, click Review changes, paste one of the two blocks'
-      + ' below with its copy button, write your text under it, choose Approve and submit.',
+      + ' below with its copy button, write your text under it, choose Approve and submit. A comment on this pull'
+      + ' request that starts with one of the two blocks and holds your text counts as well, for the latest commit'
+      + ' pushed before you posted it.',
     '',
     reviewBlock(TECHNICAL_HEADING, TECHNICAL_GUIDANCE),
     '',

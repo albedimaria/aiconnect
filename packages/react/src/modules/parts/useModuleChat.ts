@@ -1,5 +1,6 @@
 // The conversation a module runs: the chat on the visitor's AI with the site's tools, plus the
-// question a visitor asks before their AI is connected, with its attachments. That question opens the
+// question a visitor asks before their AI is connected, with its attachments. On a site with a site key, the question
+// goes out at once to TensorPass's free answers while the visitor has some left. Otherwise that question opens the
 // connect window and stays on screen; it goes out on its own once the wallet connects the site or the
 // visitor signs in on the page, and stays with the connection step while a sign in waits. Signing out of a
 // web account starts the conversation again from the connection step. Another iPhone browser's hand over to
@@ -7,13 +8,13 @@
 // conversation is kept for the tab's visit under a key named after the module's form (savedConversation.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { WalletRequestError } from '@tensorpass/aiconnect';
+import { answeringState, WalletRequestError } from '@tensorpass/aiconnect';
 import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { useChatKeptUnder } from '../../useAiChat.ts';
 import { useConversationKey } from '../../useKeptConversation.ts';
 import type { ChatVariant } from '../../savedConversation.ts';
-import type { AskedQuestion } from '../../useAiChat.ts';
+import type { AskedQuestion, ChatTurn } from '../../useAiChat.ts';
 
 export interface ModuleChatOptions {
   system: string;
@@ -90,7 +91,7 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
     }
     const afterCheck = connectAfterCheck.current;
     connectAfterCheck.current = false;
-    if (next.status === 'connected') {
+    if (answeringState(next)) {
       keep(null);
       void send(question);
     } else if (afterCheck && next.status === 'disconnected') {
@@ -104,7 +105,7 @@ function usePendingQuestion(send: (question: AskedQuestion) => Promise<void>) {
       return;
     }
     const { status } = client.state;
-    if (status === 'connected') {
+    if (answeringState(client.state)) {
       void send(asked);
       return;
     }
@@ -143,6 +144,22 @@ function useResetOnSignOut(reset: () => void) {
   }), [client, reset]);
 }
 
+// The refusals that end TensorPass's free answers on the page (freeAnswers.ts of the core).
+const FREE_ENDED = new Set<string>(['free_used', 'free_busy', 'free_refused']);
+
+// A question the free answers refused before any text waits for the connection in place of its failed turn: the
+// connection step shows the invitation to sign in under it, and it goes out once the visitor signs in.
+function useFreeEnd(refusal: string | null, turns: ChatTurn[], dropFailedTurn: () => void,
+  ask: (question: string, attachments?: AskedQuestion['attachments']) => void) {
+  useEffect(() => {
+    const last = turns.at(-1);
+    if (refusal && FREE_ENDED.has(refusal) && last?.failed && !last.answer) {
+      dropFailedTurn();
+      ask(last.question, last.attachments);
+    }
+  }, [refusal, turns, dropFailedTurn, ask]);
+}
+
 export function useModuleChat({ system, tools, mcp, guards, toolImages, approval, variant }: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
   const keptAs = useConversationKey(variant, system);
@@ -156,6 +173,8 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, approval
     forget();
   }, [resetChat, forget]);
   useResetOnSignOut(reset);
+
+  useFreeEnd(chat.refusal, turns, dropFailedTurn, ask);
 
   // Try again. A turn that failed before any of its tools ran is asked again in its place through `ask`, which
   // connects the site first when the visitor's AI left the page; the chat continues a turn whose tools ran.

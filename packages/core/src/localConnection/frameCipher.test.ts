@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  createPageKeys, deriveConnectionKeys, fromBase64url, helloProven, importPrivateKey, openFrame, publicPointOf,
-  sealFrame, signHello, toBase64url,
+  createPageKeys, deriveConnectionKeys, fromBase64url, helloProven, importPrivateKey, openFrame, originProof,
+  publicPointOf, sealFrame, signHello, toBase64url,
 } from './frameCipher.ts';
 
 // Vectors computed apart from the SDK with node:crypto (createECDH, hkdfSync, createCipheriv): the page's and
 // the app's private keys are SHA-256 of a label, the session id the first 16 bytes of another, the IV 0 to 11.
 // PROOF is HMAC-SHA256, under the hello key HKDF gives with `tensorpass local connection v2 hello` as info, of the
-// challenge, the bytes 16 to 31, followed by the port 47761 on two bytes.
+// challenge, the bytes 16 to 31, followed by the port 47761 on two bytes. ORIGIN_PROOF is HMAC-SHA256, under the
+// secret of the bytes 32 to 63, of `tensorpass local connection v2 origin`, the session id's bytes and the app's
+// point.
 const PAGE_JWK: JsonWebKey = {
   kty: 'EC', crv: 'P-256',
   d: 'KXfJRAPvARk0xo91EzUE9IVi_MD4ejin9k7zVLXBsmQ',
@@ -36,6 +38,8 @@ const FRAME_2 = 'AAECAwQFBgcICQoLFQBjZ-5416biJKOJ1OXn8X6da05cPaMh4ZmzG-WG25Jb0LE
 const CHALLENGE = fromBase64url('EBESExQVFhcYGRobHB0eHw');
 const PORT = 47761;
 const PROOF = 'ePSardcM1tKuxW3sD01UJTlQH2-OEMD4HAw1fFpZ5Lo';
+const ORIGIN_SECRET = fromBase64url('ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8');
+const ORIGIN_PROOF = '31iXtm9IMK2D_rhLCumrUJ3TTf1HmDCqHRHgy1AHdzg';
 
 const pageKeys = async () => deriveConnectionKeys(
   await importPrivateKey(PAGE_JWK), fromBase64url(APP_POINT), fromBase64url(SESSION),
@@ -101,4 +105,11 @@ test('a new key pair gives a raw uncompressed point and a private key the page c
   assert.equal(publicPointOf(SESSION), null);
   assert.equal(publicPointOf(42), null);
   assert.equal(fromBase64url(`${SESSION}==`).length, 16);
+});
+
+test('the page proves the vectors\' origin byte for byte, for its session and the app\'s key alone', async () => {
+  const [session, app] = [fromBase64url(SESSION), fromBase64url(APP_POINT)];
+  assert.equal(await originProof(ORIGIN_SECRET, session, app), ORIGIN_PROOF);
+  assert.notEqual(await originProof(ORIGIN_SECRET, session, fromBase64url(PAGE_POINT)), ORIGIN_PROOF);
+  assert.notEqual(await originProof(ORIGIN_SECRET, fromBase64url('AAAAAAAAAAAAAAAAAAAAAA'), app), ORIGIN_PROOF);
 });

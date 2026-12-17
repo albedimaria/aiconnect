@@ -2,7 +2,8 @@
 // declines it, a Stop while it waits ends the turn, a hook with no `approval` runs the call with no card, and a call
 // the Auto classifier blocked runs once with `allowAnyway` while the model's answer to it continues the turn. When that
 // answer fails, the turn stays, since its exchange is already in the transcript, and when the visitor stopped the
-// turn before the next request, its question and its block stay in the transcript for the model to read.
+// turn before the next request, its question and its block stay in the transcript for the model to read. A Stop
+// while the classifier answers late starts no tool, and the call leaves the conversation as one that never started.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -115,6 +116,32 @@ test('a Stop while a card waits ends the turn as stopped, runs nothing and keeps
   assert.equal(turns()[0].tools[0].approval?.status, 'pending');
   assert.deepEqual(ran, []);
   assert.equal(transcript().length, 1);
+});
+
+test('a Stop while the Auto classifier answers late starts no tool, and the call that never started leaves the '
+  + 'conversation', async () => {
+  let verdict: ((content: string) => void) | undefined;
+  const { session: ordering } = orderSession([]);
+  // The classifier's answer comes after Stop, from a session that does not stop with the signal.
+  const session: ProviderSession = {
+    ...ordering,
+    chat: (request) => (request.options?.responseFormat
+      ? new Promise((resolve) => {
+        verdict = (content) => resolve({ message: { role: 'assistant', content }, finishReason: 'stop', model: 'm' });
+      })
+      : ordering.chat(request)),
+  };
+  const { tools, ran } = shop();
+  const chat = useChatWith(session, tools, 'auto');
+  const sent = chat.send('Order Piranesi');
+  await until(() => verdict);
+  chat.stop();
+  verdict!('{"allow":true,"reason":"The visitor asked for the order."}');
+  await sent;
+  await until(() => ran.length > 0);
+  assert.deepEqual(ran, []);
+  assert.equal(turns()[0].stopped, true);
+  assert.equal(transcript().some((message) => message.role === 'assistant'), false);
 });
 
 test('a hook with no approval runs the call with no card, and the model reads no approval instructions', async () => {

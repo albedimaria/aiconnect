@@ -4,14 +4,14 @@
 
 A pull request from someone outside the maintainers goes through these steps before it is merged or closed.
 
-1. Two people other than its author approve its latest commit with a GitHub review and the "Approve" button. Anyone may review, including friends, and a reviewer may ask a coding agent to study the change with them.
+1. Two people other than its author review its latest commit, each with a GitHub review submitted with the "Approve" button or with a comment on the pull request that starts with the heading of their review. Anyone may review, including friends, and a reviewer may ask a coding agent to study the change with them.
 2. One of the two writes the technical review: they ran the tests, looked for regressions and say what they tested.
 3. The other writes the direction review: they say why merging the pull request matters for where the SDK and the apps are going, name the rule of the [direction of the project](#direction-of-the-project) it follows and give their arguments. One person cannot write both reviews.
-4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier approvals stale, so the two reviewers approve the new commit again. The check `Peer review` adds the label `peer-approved` once the two approvals are on the latest commit.
-5. A maintainer then reviews the pull request and decides. A pull request without the two approvals on its latest commit is not considered.
+4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier reviews stale, so the two reviewers review the new commit again. A comment counts for the latest commit pushed before it was posted. The check `Peer review` adds the label `peer-approved` once the two reviews are on the latest commit. It reads a comment as soon as it is posted and a GitHub review within about 15 minutes.
+5. A maintainer then reviews the pull request and decides. A pull request without the two reviews on its latest commit is not considered.
 6. A bug report or a guard report that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule. A feature request gets none, since it waits for a maintainer's decision, and neither does an issue about AI Wallet, whose code is not public.
 
-The maintainers are the people who hold the repository: its owner, the members of the TensorPass organization and its collaborators. Their pull requests skip the two peer reviews, and their approvals do not count toward the two.
+The maintainers are the people who hold the repository: its owner, the members of the TensorPass organization and its collaborators. Their pull requests skip the two peer reviews, and their reviews do not count toward the two.
 
 ## Direction of the project
 
@@ -136,7 +136,7 @@ Keep 3 pull requests open at most. A fourth waits with the label `queued` until 
 
 A pull request that misses one of the eight points above gets the label `needs work` and a comment that names what is missing. It closes after 14 days without a change. A pull request for a feature nobody accepted, or one that bundles several subjects, is closed with a comment that points to the issue to open first.
 
-Once two peers approved the latest commit, as [How a pull request gets considered](#how-a-pull-request-gets-considered) says, a maintainer reviews the pull request and runs the wallet's end to end tests when the change touches the wallet protocol.
+Once two peers reviewed the latest commit, as [How a pull request gets considered](#how-a-pull-request-gets-considered) says, a maintainer reviews the pull request and runs the wallet's end to end tests when the change touches the wallet protocol.
 
 ## Licence of your contribution
 

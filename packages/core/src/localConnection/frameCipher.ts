@@ -4,11 +4,14 @@
 // 256 bits, with `tensorpass local connection v1` as info, seals the frames. The HMAC-SHA256 key, with
 // `tensorpass local connection v2 hello` as info, signs the app's hello over the page's challenge and the port
 // the app listens on. A frame is base64url of a 12 byte random IV followed by the AES-GCM ciphertext of the
-// JSON object `{ seq, message }`.
+// JSON object `{ seq, message }`. The page's ready frame proves the site's origin with HMAC-SHA256, under a secret
+// that only a page loaded at that origin in the browser holds (originBinding.ts), of
+// `tensorpass local connection v2 origin`, the session id's bytes and the app's public key for the socket.
 
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' } as const;
 const FRAME_INFO = new TextEncoder().encode('tensorpass local connection v1');
 const HELLO_INFO = new TextEncoder().encode('tensorpass local connection v2 hello');
+const ORIGIN_INFO = new TextEncoder().encode('tensorpass local connection v2 origin');
 const IV_BYTES = 12;
 // AES-GCM's tag of 16 bytes ends every ciphertext.
 const TAG_BYTES = 16;
@@ -19,6 +22,8 @@ const BASE64URL = /^[A-Za-z0-9_-]*={0,2}$/;
 export const SESSION_BYTES = 16;
 // The page draws a challenge of 16 random bytes for each socket.
 export const CHALLENGE_BYTES = 16;
+// The app's one time code of a landing, and the secret of an origin binding, are 32 random bytes.
+export const SECRET_BYTES = 32;
 
 // The keys of one socket: `frame` seals the frames, `hello` signs the app's hello.
 export interface ConnectionKeys {
@@ -134,6 +139,21 @@ export async function helloProven(
   } catch {
     return false;
   }
+}
+
+/**
+ * The ready frame's proof that the page holds `secret`, a landing's code or its origin binding's secret, for this
+ * session and the app's key of this socket, which the app draws for each socket, so a proof serves one socket.
+ */
+export async function originProof(
+  secret: Uint8Array<ArrayBuffer>, sessionId: Uint8Array<ArrayBuffer>, appPoint: Uint8Array<ArrayBuffer>,
+): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', secret, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const signed = new Uint8Array(ORIGIN_INFO.length + sessionId.length + appPoint.length);
+  signed.set(ORIGIN_INFO);
+  signed.set(sessionId, ORIGIN_INFO.length);
+  signed.set(appPoint, ORIGIN_INFO.length + sessionId.length);
+  return toBase64url(new Uint8Array(await crypto.subtle.sign('HMAC', key, signed)));
 }
 
 /** A frame's text: a fresh IV unless one is given, as the tests give theirs. */

@@ -269,7 +269,8 @@ export async function verifyApprovalToken(
   if (payload.args !== args) {
     throw refusal('arguments');
   }
-  if (!await options.store.consume(payload.jti, payload.exp)) {
+  // Spent only on exactly true, so a store answering with a count, a driver's result object or a text replays nothing.
+  if (await options.store.consume(payload.jti, payload.exp) !== true) {
     throw refusal('replayed');
   }
   return { toolName: payload.tool, argumentsHash: payload.args, visitorId: payload.visitor, expiresAt: payload.exp };

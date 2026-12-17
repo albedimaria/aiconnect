@@ -4,7 +4,7 @@ Read this before you change the code of AI Connect or open a pull request for it
 
 ## The rule for pull requests
 
-A pull request from someone outside the maintainers is not considered until two people other than its author approved its latest commit with a GitHub "Approve" review: one technical review that says what was run and tested, and one direction review that names the rule of the direction it follows, with arguments. A maintainer then reviews it and decides. A new commit needs both approvals again. [CONTRIBUTING.md](CONTRIBUTING.md#how-a-pull-request-gets-considered) states the rule in full.
+A pull request from someone outside the maintainers is not considered until two people other than its author reviewed its latest commit, with a GitHub "Approve" review or with a comment on the pull request that starts with the heading of their review: one technical review that says what was run and tested, and one direction review that names the rule of the direction it follows, with arguments. A maintainer then reviews it and decides. A new commit needs both reviews again. [CONTRIBUTING.md](CONTRIBUTING.md#how-a-pull-request-gets-considered) states the rule in full.
 
 ## Before you write code
 
@@ -15,4 +15,4 @@ A pull request from someone outside the maintainers is not considered until two 
 
 ## When you review a pull request
 
-Write your review from the [review template](.github/REVIEW_TEMPLATE.md), keep its heading, and choose "Approve" only on the latest commit. A technical review says which commands you ran and what you tested by hand. A direction review names the rule by its number and gives the arguments.
+Write your review from the [review template](.github/REVIEW_TEMPLATE.md) and start it with its heading. Submit it with "Approve" on the latest commit, or post it as a comment on the pull request, which counts for the latest commit pushed before you posted it. A technical review says which commands you ran and what you tested by hand. A direction review names the rule by its number and gives the arguments.

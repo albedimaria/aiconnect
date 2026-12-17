@@ -105,6 +105,9 @@ test('the command signs in through its loopback callback and prints the key for 
   assert.ok(lines.includes('  NEXT_PUBLIC_TENSORPASS_SITE_KEY=tpk_abcdefghijklmnopqrstuvwx'));
   assert.ok(lines.includes(`${GATEWAY}/sites/listing?key=tpk_abcdefghijklmnopqrstuvwx`),
     'the listing lacks its category');
+  assert.ok(lines.includes('  tensorpass-key=tpk_abcdefghijklmnopqrstuvwx'), 'the line the domain publishes');
+  assert.ok(lines.some((line) => line.includes('TXT record named _tensorpass.shop.example')
+    && line.includes('https://shop.example/.well-known/tensorpass-site.txt')));
   await assert.rejects(globalThis.fetch(redirectUri), 'the server closed after its one sign in');
 });
 

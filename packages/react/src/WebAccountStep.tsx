@@ -16,7 +16,7 @@ type Placement = 'window' | 'note';
 
 // The account's mark, in the colour of the text around it. OpenRouter's mark is drawn as a mask, so it
 // follows a dark theme as the TensorPass mark does.
-function AccountMark({ account }: { account: WebAccountId }) {
+export function AccountMark({ account }: { account: WebAccountId }) {
   if (account === 'tensorpass') {
     return <BrandMark className="aic-web-mark" />;
   }

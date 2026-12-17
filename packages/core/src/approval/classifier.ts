@@ -9,6 +9,7 @@ import { textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatRequest, ProviderSession, ResponseFormat, ToolAnnotations, ToolCall, ToolDefinition,
 } from '../types.ts';
+import { untilStopped } from '../untilStopped.ts';
 import { CONFIRMED_ACTIONS } from './confirmedActions.ts';
 
 export interface ClassifierInput {
@@ -95,35 +96,39 @@ export function classifierRequest(input: ClassifierInput, signal?: AbortSignal):
   };
 }
 
-// The verdict in the model's answer, or null when it does not read as one. A model that wraps its JSON in a code
-// fence or a sentence still gives its object.
+// One fenced code block that is the whole answer, with or without the `json` label, and the text inside it.
+const FENCED = /^```(?:json)?[ \t]*\n([\s\S]*?)\n?```$/i;
+
+// The verdict in the model's answer, or null when it does not read as one. The answer is read fail closed: its whole
+// trimmed text, or the one fenced code block that is all of it, parses to one object with a boolean `allow` and a text
+// `reason`. Anything else is no verdict, which blocks: prose around the object, as in a sentence that quotes what an
+// allowed verdict would read, an array, two objects, or a field of another type.
 export function readVerdict(text: string): ClassifierVerdict | null {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end < start) {
-    return null;
-  }
+  const answer = text.trim();
+  const json = FENCED.exec(answer)?.[1] ?? answer;
+  let value: unknown;
   try {
-    const value: unknown = JSON.parse(text.slice(start, end + 1));
-    if (typeof value !== 'object' || value === null) {
-      return null;
-    }
-    const { allow, reason } = value as Record<string, unknown>;
-    return typeof allow === 'boolean' && typeof reason === 'string' ? { allow, reason: reason.trim() } : null;
+    value = JSON.parse(json);
   } catch {
     return null;
   }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const { allow, reason } = value as Record<string, unknown>;
+  return typeof allow === 'boolean' && typeof reason === 'string' ? { allow, reason: reason.trim() } : null;
 }
 
 // The reason a block shows when the classifier gave none it could read.
 export const NO_VERDICT = 'The safety check gave no verdict, so the action did not run.';
 
-// Asks the visitor's model for its verdict. A stopped conversation ends here; any other failure is a block.
+// Asks the visitor's model for its verdict. A stopped conversation ends here at once, even with a session that keeps
+// answering after Stop, so a verdict given since settles nothing; any other failure is a block.
 export async function classifyCall(
   session: ProviderSession, input: ClassifierInput, signal?: AbortSignal,
 ): Promise<ClassifierVerdict> {
   try {
-    const response = await session.chat(classifierRequest(input, signal));
+    const response = await untilStopped(session.chat(classifierRequest(input, signal)), signal);
     const verdict = readVerdict(response.message.content);
     if (!verdict) {
       return { allow: false, reason: NO_VERDICT };

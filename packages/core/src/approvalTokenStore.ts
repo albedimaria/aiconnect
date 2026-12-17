@@ -6,7 +6,12 @@
 
 /** The store a verifier spends a token's id in. `consume` must take an id once, even under concurrent calls. */
 export interface ApprovalTokenStore {
-  /** Takes `id` until `expiresAt` (epoch milliseconds); false if another call already took it. */
+  /**
+   * Takes `id` until `expiresAt` (epoch milliseconds) and resolves to true, or to false if another call already took
+   * it. The verifier counts a token as spent only on exactly `true`: any other answer, such as Redis `SET NX`'s
+   * `'OK'`, a count of rows or a driver's result object, refuses the token as replayed. A store built on such a call
+   * compares its answer, as in `(await redis.set(id, '1', 'PXAT', expiresAt, 'NX')) === 'OK'`.
+   */
   consume(id: string, expiresAt: number): Promise<boolean>;
 }
 

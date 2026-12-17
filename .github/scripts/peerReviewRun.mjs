@@ -1,17 +1,19 @@
-// The step both peer review workflows run. It posts the notice of the rule once on a pull request a contributor
-// opens, then sets or removes the label peer-approved and sets the commit status Peer review on each pull request the
-// event names. It reads the pull request and its reviews through the API and never reads the pull request's code.
-// Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, DEFAULT_BRANCH, and one of: NUMBER with the
-// pull_request_target ACTION; ALL_OPEN set to true with ACTION opened, which a maintainer's manual run uses to post
-// the notice on every pull request opened before the rule; or HEAD_SHA, the head commit of the pull request whose
-// review ended the run.
+// The step of the peer review workflow. It posts the notice of the rule once on a pull request a contributor opens,
+// then sets or removes the label peer-approved and sets the commit status Peer review on each pull request the event
+// names. It reads the pull request, its reviews and its comments through the API and never reads the pull request's
+// code.
+// Environment: GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, DEFAULT_BRANCH, ACTION, and one of: NUMBER, the
+// pull request of a pull_request_target or issue_comment event; SCOPE set to all, which a maintainer's manual run
+// uses with ACTION opened to post the notice on every pull request opened before the rule; or SCOPE set to stale, the
+// scheduled run, which recomputes the pull requests with a review or a comment newer than their status.
 
 import { PEER_APPROVED_LABEL, peerApproval, peerReviewStatus } from './peerReview.mjs';
 import { commentWith, gitHubClient, isMaintainer } from './gitHub.mjs';
 import { NOTICE_MARKER, noticeText } from './peerReviewNotice.mjs';
 import {
-  ensureLabel, openPullNumbers, openPullsAt, reviewsOf, setLabel, setPeerReviewStatus,
+  ensureLabel, headPushedAt, openPullNumbers, peerEntriesOf, setLabel, setPeerReviewStatus,
 } from './peerReviewGitHub.mjs';
+import { stalePullNumbers } from './peerReviewSweep.mjs';
 
 const NOTICE_ACTIONS = new Set(['opened', 'reopened']);
 const LABEL = {
@@ -47,10 +49,12 @@ async function postNotice(client, { pull, env }) {
   console.log(`#${pull.number}: notice posted.`);
 }
 
-// The label and the Peer review status of the head commit, from the reviews of that commit.
+// The label and the Peer review status of the head commit, from the reviews of that commit and the comments written
+// since it was pushed. The push time is read before this run sets its own status.
 async function updateLabel(client, { pull, maintainerPull, env }) {
-  const reviews = await reviewsOf(client, pull.number);
-  const result = peerApproval({ author: pull.user.login, headSha: pull.head.sha, reviews });
+  const { reviews, comments } = await peerEntriesOf(client, pull.number);
+  const pushedAt = await headPushedAt(client, pull.head.sha);
+  const result = peerApproval({ author: pull.user.login, headSha: pull.head.sha, pushedAt, reviews, comments });
   console.log(`#${pull.number} at ${pull.head.sha}: ${JSON.stringify(result)}`);
   const status = peerReviewStatus(result, { maintainerPull });
   await setPeerReviewStatus(client, { sha: pull.head.sha, status, targetUrl: filesUrl(env, pull.number) });
@@ -79,7 +83,13 @@ async function pullsToHandle() {
   if (env.NUMBER) {
     return [Number(env.NUMBER)];
   }
-  return env.ALL_OPEN === 'true' ? openPullNumbers(client) : openPullsAt(client, env.HEAD_SHA);
+  if (env.SCOPE === 'all') {
+    return openPullNumbers(client);
+  }
+  if (env.SCOPE === 'stale') {
+    return stalePullNumbers(client, env.GITHUB_REPOSITORY);
+  }
+  throw new Error('Set NUMBER, or SCOPE to all or stale.');
 }
 
 const numbers = await pullsToHandle();

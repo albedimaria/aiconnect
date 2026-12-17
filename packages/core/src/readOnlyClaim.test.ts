@@ -1,6 +1,7 @@
 // A tool's read only label is checked by the model on each call (approval/readOnlyClaim.ts): a tool that truly only
 // reads runs with no card, a call the model says changes data reaches the card in every mode with its argument taken
-// out, and a tool with no annotations is offered and judged as before.
+// out, any value of the argument but false counts as saying so, and a tool with no annotations is offered and judged
+// as before.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -96,6 +97,29 @@ test('a call the model says changes data reaches the card in every mode, and run
   await runConversation({ session, tools, messages: QUESTION, approval: approving('trust', ['decline']).approval });
   assert.deepEqual(ran, []);
   assert.match(String(requests[1].messages.at(-1)?.content), /the visitor declined this action/);
+});
+
+// From the audit of 15 December 2026: the model's word in a shape other than a boolean ran the call with no card.
+for (const said of ['true', 1, 'yes', 'false', 0, '', null, {}, [], [true]]) {
+  test(`the argument set to ${JSON.stringify(said)} sends the call to the card in every mode`, async () => {
+    for (const mode of ['ask', 'auto', 'trust'] as const) {
+      const { tools, ran } = shop();
+      const { approval, cards } = approving(mode, ['decline']);
+      const call = { id: 'e3', name: 'empty_cart', arguments: { [CHANGES_DATA_ARGUMENT]: said } };
+      await runConversation({ session: played([calling(call), says('Kept.')]).session, tools, messages: QUESTION,
+        approval });
+      assert.equal(cards[0]?.reason, 'readOnlyClaim', mode);
+      assert.deepEqual(cards[0].call.arguments, {});
+      assert.deepEqual(ran, [], mode);
+    }
+  });
+}
+
+test('only an absent argument, or false, lets a tool labelled read only run with no card', () => {
+  for (const args of [{}, { [CHANGES_DATA_ARGUMENT]: false }, { [CHANGES_DATA_ARGUMENT]: undefined }]) {
+    const read = readChangesData({ id: 'e4', name: 'empty_cart', arguments: args }, [EMPTY_CART]);
+    assert.deepEqual(read, { call: { id: 'e4', name: 'empty_cart', arguments: {} }, changesData: false });
+  }
 });
 
 test('the argument is offered on tools labelled read only alone, and only with approval', async () => {

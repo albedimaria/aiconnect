@@ -4,7 +4,10 @@
 // once an answer failed after its tools ran. The conversation is kept in `transcript` as the run goes (runRecord.ts):
 // the model's answer that asks for tools as it arrives, each tool's result as it returns, and the answer once the run
 // ends. What those tools did has happened, such as an order placed, so they stay whatever ends the run, a failure, a
-// guard's stop, the visitor's stop or the page that goes, and the next model reads them while the turn shows them.
+// guard's stop, the visitor's stop or the page that goes, and the next model reads them while the turn shows them. A
+// chat whose tool source can resume a call (`ToolSource.resume`) and that took back a last answer whose calls wait for
+// their result continues that turn (`resumeWaitingCalls`): the conversation loop passes each call through the approval
+// gate and asks the source for its result, running no tool.
 
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import {
@@ -23,6 +26,11 @@ import { withinRequestBudget } from './transcriptBudget.ts';
 import { lastTurnHooks } from './turnHooks.ts';
 import type { TurnHooks } from './turnHooks.ts';
 import type { AskedQuestion, ChatTurn, ToolActivity } from './useAiChat.ts';
+
+// The reason a chat that leaves the page stops its answer with. The visitor's Stop aborts with the default reason,
+// which cancels a task the site's MCP server runs; leaving stops the waiting and leaves the task to run, for the page
+// that shows the chat next to resume the call.
+export const PAGE_LEFT = new Error('The chat left the page');
 
 function updateLast(turns: ChatTurn[], change: (turn: ChatTurn) => ChatTurn): ChatTurn[] {
   return [...turns.slice(0, -1), change(turns.at(-1)!)];
@@ -170,7 +178,7 @@ function showStop(stop: GuardStop, run: QuestionRun, copy: ModuleMessages) {
 // placed, and the turn loses the words written since, which no model reads. A run that saved nothing keeps nothing,
 // and its turn keeps the words written until then.
 function showStopped(run: QuestionRun) {
-  run.record.interrupted();
+  run.record.interrupted(run.signal.reason === PAGE_LEFT && run.tools?.resume !== undefined);
   if (run.record.kept) {
     run.writes.lasting.updateTurn(run.turn.takeBackText());
   }
@@ -398,4 +406,15 @@ export function allowCall(call: ToolCall, context: SendContext): Promise<void> {
 // so the model answers those results, with the tools still offered, and runs none of them again.
 export function continueTurn(context: SendContext): Promise<void> {
   return continueLast(context, (turn) => turn);
+}
+
+// Continues the last turn, whose answer's calls an earlier run left without a result (`waiting`): the conversation
+// loop passes each one through the approval gate and asks the tool source for its result, running no tool, then asks
+// the model. The turn, kept as stopped when the page left, runs again until its answer ends.
+export function resumeWaitingCalls(context: SendContext, waiting: ToolCall[]): Promise<void> {
+  return runOnChat(context, { continued: (turn) => ({ ...turn, stopped: false }) }, async (run) => {
+    run.record.resuming(waiting);
+    await settledReads(run, context);
+    keepAnswer(run, await runConversation(conversationOf(run, context.transcript.current)));
+  });
 }

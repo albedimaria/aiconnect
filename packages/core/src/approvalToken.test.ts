@@ -1,5 +1,5 @@
-// The one time approval token: the round trip, the canonical hash of its arguments, and every refusal a tool's
-// endpoint must make before a write.
+// The one time approval token: the round trip, the canonical hash of its arguments, every refusal a tool's endpoint
+// must make before a write, and a store's answer counted as spent only when it is exactly true.
 
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
@@ -181,6 +181,17 @@ test('the replay store is given the token\'s signed jti as its id', async () => 
   assert.equal(taken.length, 1);
   assert.equal(taken[0], payload.jti);
 });
+
+// From the audit of 15 December 2026: a store whose `consume` answers with anything but a boolean, as a database
+// driver, Redis or a count of rows does, let a token be spent again.
+for (const answer of [{ acknowledged: true, matchedCount: 0 }, 1, 'OK', 'false', 'true', {}, [], undefined, null]) {
+  test(`a store whose consume answers ${JSON.stringify(answer) ?? 'undefined'} spends no token`, async () => {
+    const store = { consume: async () => answer } as unknown as ApprovalTokenStore;
+    const token = issue(claims(), KEY);
+    await refuses('replayed', verifyApprovalToken(token, target(), verifier({ store })));
+    await refuses('replayed', verifyApprovalToken(token, target(), verifier({ store })));
+  });
+}
 
 test('a synthetic clock ages the verifier and its store together', async () => {
   let clock = NOW;

@@ -38,12 +38,14 @@ export function withChangesDataArgument(tool: ToolDefinition): ToolDefinition {
 }
 
 // The call without the argument, and whether the model said it changes data. The decision order reads that word on a
-// tool labelled read only alone (decideApproval.ts).
+// tool labelled read only alone (decideApproval.ts). The word is read fail closed: only an absent value, or false,
+// means the call only reads, and any other value, such as `'true'`, `1`, `'yes'`, `null`, `{}` or `[true]`, sends the
+// call to the card.
 export function readChangesData(call: ToolCall, offered: ToolDefinition[]): { call: ToolCall; changesData: boolean } {
   const tool = offered.find((definition) => definition.name === call.name);
   if (ownsArgument(tool) || !Object.hasOwn(call.arguments, CHANGES_DATA_ARGUMENT)) {
     return { call, changesData: false };
   }
   const { [CHANGES_DATA_ARGUMENT]: said, ...rest } = call.arguments;
-  return { call: { ...call, arguments: rest }, changesData: said === true };
+  return { call: { ...call, arguments: rest }, changesData: said !== false && said !== undefined };
 }

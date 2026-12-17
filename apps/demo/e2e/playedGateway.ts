@@ -146,3 +146,84 @@ export async function signedIn(page: Page) {
     }
   });
 }
+
+// TensorPass's free answers as the gateway gives them to a visitor signed in to nothing, on a site with its site key:
+// a proof of work the page solves, a pass, and `left` answers, after which the gateway refuses with
+// `plan_free_used`. `busy` refuses every challenge for the day instead.
+export interface PlayedFree {
+  left: number;
+  answer?: string;
+  busy?: boolean;
+  // The requests the gateway received, by path.
+  calls?: string[];
+}
+
+const FREE_CORS = {
+  ...CORS,
+  'access-control-allow-headers': `${CORS['access-control-allow-headers']}, x-tensorpass-fp`,
+  'access-control-expose-headers': 'x-tensorpass-free-left, x-tensorpass-free-reset, retry-after',
+};
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function freeRefusal(route: Route, free: PlayedFree) {
+  const code = free.busy ? 'plan_free_busy' : 'plan_free_used';
+  return route.fulfill({ status: 429, headers: { ...FREE_CORS, 'retry-after': '3600' },
+    json: { error: { type: 'plan_error', code, message: 'The free answers on this site are used.' } } });
+}
+
+async function answerFree(route: Route, free: PlayedFree) {
+  const { pathname } = new URL(route.request().url());
+  free.calls?.push(pathname);
+  if (pathname === '/_plan/free/challenge') {
+    if (free.busy || free.left <= 0) {
+      return freeRefusal(route, free);
+    }
+    const salt = `e2e${Date.now()}?expires=9999999999&b=visitor`;
+    const json = { algorithm: 'SHA-256', salt, challenge: await sha256Hex(`${salt}321`), maxNumber: 1000,
+      signature: 'played', left: free.left };
+    return route.fulfill({ headers: FREE_CORS, json });
+  }
+  if (pathname === '/_plan/free/pass') {
+    const { solution } = route.request().postDataJSON() as { solution: { number: number } };
+    if (solution.number !== 321) {
+      return route.fulfill({ status: 401, headers: FREE_CORS, json: { error: { code: 'plan_free_pass_required' } } });
+    }
+    return route.fulfill({ headers: FREE_CORS, json: { pass: 'tpf_played', expiresAt: Date.now() + 900_000,
+      left: free.left } });
+  }
+  const { authorization } = route.request().headers();
+  if (authorization !== 'Bearer tpf_played' || !route.request().headers()['x-tensorpass-fp']) {
+    return route.fulfill({ status: 401, headers: FREE_CORS, json: { error: { code: 'plan_free_pass_required' } } });
+  }
+  if (free.left <= 0) {
+    return freeRefusal(route, free);
+  }
+  free.left -= 1;
+  return route.fulfill({
+    headers: { ...FREE_CORS, 'content-type': 'text/event-stream', 'x-tensorpass-free-left': String(free.left) },
+    body: streamed(free.answer ?? 'Try Piranesi.'),
+  });
+}
+
+// The free answers' routes of the gateway; the other routes answer as `playGateway` plays them.
+export async function playFreeAnswers(context: BrowserContext, free: PlayedFree): Promise<void> {
+  await context.route(`${GATEWAY}/_plan/free/**`, (route) => (route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: FREE_CORS })
+    : answerFree(route, free)));
+}
+
+// A browser that does not say a program drives it, as a visitor's does: Playwright's Chromium sets
+// `navigator.webdriver` and names itself headless in its brands, which the SDK reads as a bot and gives no free
+// answer. The tests that play a visitor also set a desktop Chrome's user agent.
+export async function asVisitorBrowser(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false });
+    Object.defineProperty(Navigator.prototype, 'userAgentData', {
+      get: () => ({ brands: [{ brand: 'Google Chrome', version: '143' }, { brand: 'Chromium', version: '143' }] }),
+    });
+  });
+}

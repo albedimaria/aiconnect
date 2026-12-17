@@ -1,6 +1,8 @@
 // `aiconnect site-key <domain>`: signs in to TensorPass in the developer's browser, creates the site key of
 // the domain, and prints the key with where it goes in this project. The key is public: it names the site in
 // the TensorPass sign in a visitor without AI Wallet opens, and works on https://<domain> and on localhost.
+// Explore lists the site once its domain states the key, so the command also prints the line to publish and the
+// two places that take it.
 
 import { signIn } from './loopbackSignIn.ts';
 import type { SignInDeps } from './loopbackSignIn.ts';
@@ -44,9 +46,14 @@ export async function runSiteKey(run: SiteKeyRun): Promise<SiteKey> {
   run.print('');
   run.print(`Site key of ${siteKey.domain}: ${siteKey.key}`);
   run.print(`It works on ${siteKey.origins.join(', ')}. It is public, so it may sit in the site's code.`);
+  run.print('');
+  run.print(`Explore in the TensorPass app lists the site once ${siteKey.domain} states the key. Publish this line `
+    + `as a TXT record named _tensorpass.${siteKey.domain}, or in the file `
+    + `https://${siteKey.domain}/.well-known/tensorpass-site.txt:`);
+  run.print(`  tensorpass-key=${siteKey.key}`);
   if (siteKey.listingMissing.length > 0) {
     const missing = siteKey.listingMissing.join(', ');
-    run.print(`Explore in the TensorPass app lists the site once its listing has its ${missing}:`);
+    run.print(`The listing also needs its ${missing}:`);
     run.print(`${run.gateway}/sites/listing?key=${siteKey.key}`);
   }
   run.print('');

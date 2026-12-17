@@ -1,6 +1,6 @@
 # @tensorpass/aiconnect-react
 
-The React components and hooks of AI Connect: the connect window, a chat with your site's tools, and the interface modules (side panel, popup, inline chat, search bar, full page). Each visitor answers with their own AI account through the AI Wallet browser extension or the TensorPass app for iPhone and iPad (https://apps.apple.com/app/tensorpass/id6840627315), or signs in with OpenRouter or the TensorPass plan without either.
+The React components and hooks of AI Connect: the connect window, a chat with your site's tools, and the interface modules (side panel, popup, inline chat, search bar, full page). Each visitor answers with their own AI account through the AI Wallet browser extension or the TensorPass app for iPhone and iPad (https://apps.apple.com/app/tensorpass/id6840627315), or signs in with OpenRouter or the TensorPass plan without either. On a site that passes its site key, the modules answer a visitor signed in to nothing with 3 free answers in 24 hours, then invite them to sign in ([free answers](https://github.com/tensorpass/aiconnect#free-answers-need-the-site-key)).
 
 ```bash
 npm install @tensorpass/aiconnect @tensorpass/aiconnect-react

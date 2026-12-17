@@ -1,14 +1,17 @@
 // Chrome on Android without the wallet, end to end: Use TensorPass hands the tab's session to the TensorPass
-// app through an intent address, the app (played in Node, playedTensorPassApp.ts) listens on the loopback,
-// and once the tab is visible again the page connects, checks the app's hello and asks its question over
-// sealed frames; the answer streams into the module, and a reload connects again on the same session. Another
-// app holding the first port, which greets every page, is passed over for the app on the next port. The app of
-// protocol 1, the TensorPass app 0.2.2 on Google Play, still answers the page until the first release after
-// 28 December 2026, for the transition to protocol 2 decided on 14 December 2026. An app that declares the
-// liveness events and then stops answering fails the chat in 10 seconds with the phone's words, and one that thinks
-// for 3 minutes with its keepalives keeps its answer, with the page's clock moved on by Playwright. After
-// Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells the
-// visitor how to allow the site and offers Use TensorPass again once they do.
+// app through an intent address, the app (played in Node, playedTensorPassApp.ts) listens on the loopback and
+// opens its landing, the site's home page with a one time code, in another page of the browser as its Custom Tab;
+// that page proves the code and gives the app the site's origin binding. Once the tab is visible again the page
+// connects, checks the app's hello, proves the binding and asks its question over sealed frames; the answer
+// streams into the module, a reload connects again on the same session, and the hand over of another tab of the
+// site names the binding and gets no landing. Another app holding the first port, which greets every page, is
+// passed over for the app on the next port. The app of protocol 1, the TensorPass app 0.2.2 on Google Play, and the
+// app 0.2.4, which speaks protocol 2 with no origin proof, still answer the page until the first release after
+// 28 December 2026, for the transition to protocol 2 the owner decided on 14 and 15 December 2026. An app that
+// declares the liveness events and then stops answering fails the chat in 10 seconds with the phone's words, and one
+// that thinks for 3 minutes with its keepalives keeps its answer, with the page's clock moved on by Playwright.
+// After Block on Chrome's prompt to access apps on the device, played through the Permissions API, the step tells
+// the visitor how to allow the site and offers Use TensorPass again once they do.
 // Chrome on Android is emulated in Chromium from Playwright's device list.
 
 import { devices, expect, test } from '@playwright/test';
@@ -182,24 +185,50 @@ async function askOverTheConnection(page: Page, release: () => void): Promise<vo
     .toBeVisible();
 }
 
+// The app's landing in another page of the browser, as its Custom Tab over the app: the site's home page takes the
+// session with the code, proves it and gives the app the site's binding, then the app closes that socket and the
+// Custom Tab. The requests the test reads after it are the tab's.
+async function land(page: Page, app: PlayedTensorPassApp): Promise<void> {
+  const landed = await page.context().newPage();
+  await landed.goto(app.landing ?? '');
+  await expect.poll(() => app.bindings.size).toBe(1);
+  await expect(landed).toHaveURL(`${ORIGIN}/`);
+  app.endSocket();
+  await landed.close();
+  app.received.splice(0);
+}
+
 test('Use TensorPass hands over to the app, and the answer streams over the local connection', async ({ page }) => {
   const { handOver, app, release } = await handOverToPlayedApp(page, { protocol: 2 });
+  expect(Buffer.from(handOver.binding ?? '', 'base64url')).toHaveLength(16);
+  expect(app.landing).toMatch(new RegExp(`^${ORIGIN}/#tensorpass-bind=${handOver.session}\\.`));
   const squatter = new PlayedSquatter();
   await squatter.listen(FIRST_PORT);
   await app.listen(FIRST_PORT + 1);
   try {
+    await land(page, app);
     await askOverTheConnection(page, release);
-    expect(app.origins).toEqual([ORIGIN]);
-    expect(squatter.reached).toHaveLength(1);
-    const squatted = new URL(squatter.reached[0], 'ws://127.0.0.1');
-    expect(squatted.searchParams.get('session')).toBe(handOver.session);
-    expect(Buffer.from(squatted.searchParams.get('challenge') ?? '', 'base64url')).toHaveLength(16);
+    // The landing and the tab each passed the squatter over for the app.
+    expect(app.origins).toEqual([ORIGIN, ORIGIN]);
+    expect(squatter.reached).toHaveLength(2);
+    for (const reached of squatter.reached) {
+      const squatted = new URL(reached, 'ws://127.0.0.1');
+      expect(squatted.searchParams.get('session')).toBe(handOver.session);
+      expect(Buffer.from(squatted.searchParams.get('challenge') ?? '', 'base64url')).toHaveLength(16);
+    }
     const methods = app.received.map((message) => (message as { request?: PlayedRequest }).request?.method);
     expect(methods).toEqual(expect.arrayContaining(['status', 'chat']));
 
     await page.reload();
     await expect(page.getByRole('textbox', { name: 'Ask a question' })).toBeVisible();
-    expect(app.origins).toEqual([ORIGIN, ORIGIN]);
+    expect(app.origins).toEqual([ORIGIN, ORIGIN, ORIGIN]);
+
+    const other = await page.context().newPage();
+    await other.goto(PAGE);
+    const again = handOverOf(await handOverAddress(other,
+      () => other.getByRole('button', { name: 'Use TensorPass' }).click()));
+    expect(again.binding).toBe([...app.bindings.keys()][0]);
+    expect(new PlayedTensorPassApp(again, playOf(Promise.resolve()), { bindings: app.bindings }).landing).toBeNull();
   } finally {
     await Promise.all([app.close(), squatter.close()]);
   }
@@ -218,12 +247,27 @@ test('the app of protocol 1 still answers the page during the transition to prot
   }
 });
 
+test('the app 0.2.4, which knows no origin proof, still answers the page during the transition', async ({ page }) => {
+  const { app, release } = await handOverToPlayedApp(page, { originProof: false, liveness: true });
+  expect(app.landing).toBeNull();
+  await app.listen(FIRST_PORT);
+  try {
+    await askOverTheConnection(page, release);
+    expect(app.received[0]).toEqual({ ready: true });
+    const methods = app.received.map((message) => (message as { request?: PlayedRequest }).request?.method);
+    expect(methods).toEqual(expect.arrayContaining(['status', 'chat']));
+  } finally {
+    await app.close();
+  }
+});
+
 test('an app that declares liveness and stops answering fails the chat in 10 seconds with the phone\'s words',
   async ({ page }) => {
     await page.clock.install();
     const { app } = await handOverToPlayedApp(page, { liveness: true });
     await app.listen(FIRST_PORT);
     try {
+      await land(page, app);
       // The page connects and the app answers its status, then the system stops the app with its socket open.
       const chat = await ask(page, app, () => app.freeze());
       await pauseClock(page);
@@ -244,6 +288,7 @@ test('an app that thinks for 3 minutes with a keepalive every 15 seconds keeps i
   const { app, release } = await handOverToPlayedApp(page, { liveness: true }, true);
   await app.listen(FIRST_PORT);
   try {
+    await land(page, app);
     await ask(page, app);
     await pauseClock(page);
     for (let second = 15; second <= 180; second += 15) {

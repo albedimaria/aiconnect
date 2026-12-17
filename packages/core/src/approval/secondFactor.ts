@@ -56,9 +56,12 @@ export interface SecondFactorPolicy {
   // delay, `timeoutMs`, counted from when the card appeared; a factor still open then, or a token that is not a non
   // empty string, counts as declined.
   verifyAction?: (request: VerifyRequest) => Promise<string>;
-  // Hands the call to the site, which asks the second person, and resolves to the site's id and that person's name.
+  // Hands the call to the site, which asks the second person, and resolves to the site's id and that person's name,
+  // two non empty texts. Any other shape counts as a request that could not be sent: the call does not run, the model
+  // reads so, and a ticket whose id is a non empty text is withdrawn.
   requestCosign?: (request: CosignRequest) => Promise<Pick<CosignTicket, 'id' | 'approver'>>;
-  // Withdraws a request the visitor no longer wants.
+  // Withdraws a request the visitor no longer wants, a request that came back after the visitor stopped the answer,
+  // and a request whose ticket had a shape the chat cannot follow.
   withdrawCosign?: (ticket: CosignTicket) => Promise<void>;
   // Resolves once the second person decided or the request expired, for the chat to show. Aborting `signal` stops
   // the wait, as when the visitor leaves the page; the chat asks again when the visitor comes back.
@@ -92,4 +95,26 @@ export const UNSENT_COSIGN = toolError('the request for a second person\'s appro
 export function waitingForApproval(approver: string): string {
   return `This action is waiting for approval by ${approver}. It runs once ${approver} approves it, and the visitor `
     + 'sees the outcome in this chat. Tell the visitor that it waits for that approval.';
+}
+
+const nonEmptyText = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+// The ticket `requestCosign` resolved to, as the chat keeps it, or null for a shape it cannot follow: an id and a
+// person's name that are not both non empty texts.
+export function cosignTicketOf(asked: unknown, expiresAt: number): CosignTicket | null {
+  const { id, approver } = (asked ?? {}) as Partial<Record<'id' | 'approver', unknown>>;
+  return nonEmptyText(id) && nonEmptyText(approver) ? { id, approver, expiresAt } : null;
+}
+
+// Withdraws a request the gate does not hand on, so the second person cannot approve a call the model read as not
+// sent. A ticket whose id is not a non empty text names no request to withdraw. The site's failure to withdraw changes
+// nothing the visitor reads.
+export function withdrawDropped(policy: SecondFactorPolicy, asked: unknown, expiresAt: number): void {
+  const { withdrawCosign } = policy;
+  const { id, approver } = (asked ?? {}) as Partial<Record<'id' | 'approver', unknown>>;
+  if (!withdrawCosign || !nonEmptyText(id)) {
+    return;
+  }
+  const ticket = { id, approver: nonEmptyText(approver) ? approver : '', expiresAt };
+  (async () => withdrawCosign(ticket))().catch(() => undefined);
 }

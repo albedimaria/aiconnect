@@ -7,16 +7,28 @@
 // session with a hello of protocol 2 instead. When no port does, the page sends the first fallback a sealed
 // `status` request, which the app 0.2.2 answers at once. Another app that greets with a key of its own cannot seal
 // that answer, since it lacks the page's public key, so the page closes a channel that seals nothing within 10
-// seconds and probes the next fallback. This file, the `unproven` phase of LocalChannel with its probe and the
-// lines that call them are removed in the first release after 28 December 2026.
+// seconds and probes the next fallback.
+// The owner decided on 15 December 2026 that a ready frame of protocol 2 without the proof of the site's origin
+// follows the same window. The apps 0.2.3 and 0.2.4 speak protocol 2 with no origin proof and close a socket whose
+// ready frame is anything but `{ ready: true }`, so the page sends exactly that frame to an app whose hello does
+// not declare `originProof` (originBinding.ts), and the proof to every app that declares it. The hello's proof does
+// not sign `originProof`, so another app that relays the app's hello from another port could drop it. The page then
+// sends the frame without proof, which the app refuses on a session whose hand over named a binding, as every hand
+// over of this SDK does, so that app only stops the connection, as it could by keeping the hello to itself.
+// This file, the `unproven` phase of LocalChannel with its probe, the ready frame without proof and the lines that
+// call them are removed in the first release after 28 December 2026.
 
 import type { LocalChannel } from './localChannel.ts';
+import type { ReadyFrame } from './originBinding.ts';
 
 const PROTOCOL_ONE = 1;
 // The wait for the app's sealed answer to the probe. The app answers `status` with the site's link and no unlock
 // wait, and it already allows 10 seconds for a socket's head and for the ready frame (HEAD_TIMEOUT_MS and
 // HOLD_WAIT_MS of the app). The owner approved this limit with the request liveness on 14 December 2026.
 export const PROBE_WAIT_MS = 10_000;
+
+// The ready frame the apps 0.2.3 and 0.2.4 take, which proves no origin.
+export const READY_WITHOUT_PROOF: ReadyFrame = { ready: true };
 
 /** Whether a parsed hello is a hello of protocol 1. */
 export function isProtocolOneHello(hello: { version?: unknown }): boolean {

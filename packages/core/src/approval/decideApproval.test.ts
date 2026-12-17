@@ -1,5 +1,6 @@
 // The decision order of tool approval, step by step: a tool not offered, the site's rules with the first match
-// winning, a kind approved for the conversation, a read only tool, then each mode.
+// winning and their predicates read fail closed, a kind approved for the conversation, a read only tool, then each
+// mode.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -116,6 +117,34 @@ test('a `when` that throws holds back verify, cosign and combined rules', () => 
     decide({ mode: 'trust', rules: [{ tool: 'place_order', when: broken, effect: ['verify', 'cosign'] }] }).verdict,
     'verifyAndCosign',
   );
+});
+
+// From the audit of 15 December 2026: a predicate that returns anything but a boolean, as a site's JavaScript can.
+const NOT_BOOLEAN: unknown[] = [1, 'yes', 'false', 0, '', {}, [], undefined, null, Number.NaN];
+const HOLDING: ApprovalRule['effect'][] = ['ask', 'deny', 'verify', 'cosign', ['verify', 'cosign']];
+
+test('a rule that holds a call back matches unless its `when` returns exactly false, in every mode', () => {
+  for (const effect of HOLDING) {
+    const verdict = decide({ mode: 'trust', rules: [{ tool: 'place_order', effect }] }).verdict;
+    for (const value of NOT_BOOLEAN) {
+      for (const mode of ['ask', 'auto', 'trust'] as const) {
+        const rules = [{ tool: 'place_order', when: () => value as boolean, effect }];
+        assert.deepEqual(decide({ mode, rules }), { verdict, reason: 'rule' },
+          `${JSON.stringify(effect)} with when() returning ${String(value)} in ${mode}`);
+      }
+    }
+    const missed = [{ tool: 'place_order', when: () => false, effect }];
+    assert.deepEqual(decide({ mode: 'trust', rules: missed }), { verdict: 'run', reason: 'mode' });
+  }
+});
+
+test('an allow rule matches only when its `when` returns exactly true, so a mistake asks more', () => {
+  for (const value of NOT_BOOLEAN) {
+    const rules = [{ tool: 'place_order', when: () => value as boolean, effect: 'allow' as const }];
+    assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'ask', reason: 'mode' }, String(value));
+  }
+  const rules = [{ tool: 'place_order', when: () => true, effect: 'allow' as const }];
+  assert.deepEqual(decide({ mode: 'ask', rules }), { verdict: 'run', reason: 'rule' });
 });
 
 test('a kind the visitor approved for the conversation runs, after the rules and before the mode', () => {

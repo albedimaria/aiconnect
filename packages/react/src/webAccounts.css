@@ -57,6 +57,14 @@
   gap: 6px;
 }
 
+/* A compact note starts its words and its button at the card's 16px edge, and the separator and the sign ins
+   under it start at the same edge and fill the card's width. */
+.aic-connect-card:has(> .aic-note[data-compact]) > .aic-web[data-placement='note'] {
+  max-width: none;
+  margin: 0;
+  padding: 0 16px;
+}
+
 .aic-web[data-placement='note'] .aic-web-button {
   min-height: 40px;
   font-size: 14px;
@@ -239,4 +247,113 @@ svg.aic-web-mark {
 
 .aic-plan-choose {
   flex: none;
+}
+
+/* TensorPass's free answers, on a site with a site key: the line of the empty conversation, the count left under the
+   last answer, and the invitation to sign in once they ended. The invitation reads as the next turn of the
+   conversation: the module's ground, its words at the start, TensorPass's sign in as the one filled button, and the
+   visitor's own AI under a separator. It rises into place once, as the answer above it ends. */
+.aic-free-intro {
+  max-width: 36ch;
+  margin: 0 auto;
+  color: var(--aic-muted);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.aic-free-left {
+  margin: 10px 0 0;
+  color: var(--aic-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.aic-invite {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  margin: 16px 0 0;
+  padding: 18px;
+  border-radius: 18px;
+  background: var(--aic-ground);
+  font-family: var(--aic-font);
+  text-align: start;
+  animation: aic-invite-in 520ms var(--aic-m-ease, cubic-bezier(0.16, 1, 0.3, 1)) both;
+}
+
+.aic-turn .aic-invite {
+  margin-top: 12px;
+}
+
+.aic-invite-copy {
+  display: grid;
+  gap: 4px;
+  max-width: 46ch;
+}
+
+.aic-invite-title {
+  margin: 0;
+  color: var(--aic-ink);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.aic-invite-text {
+  margin: 0;
+  color: var(--aic-muted);
+  font-size: 14px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.aic-invite .aic-invite-primary {
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  margin: 4px 0 0;
+}
+
+.aic-invite-primary:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 3px;
+}
+
+.aic-invite .aic-web-separator {
+  margin: 4px 0 0;
+}
+
+.aic-invite-own {
+  display: grid;
+  gap: 8px;
+}
+
+.aic-invite-own .aic-web-button {
+  min-height: 42px;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.aic-invite .aic-web-failure {
+  margin: 0;
+}
+
+@keyframes aic-invite-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aic-invite {
+    animation: none;
+  }
 }
