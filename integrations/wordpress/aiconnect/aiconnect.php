@@ -24,6 +24,7 @@ require_once __DIR__ . '/includes/class-aiconnect-script.php';
 require_once __DIR__ . '/includes/class-aiconnect-chat.php';
 require_once __DIR__ . '/includes/class-aiconnect-mcp.php';
 require_once __DIR__ . '/includes/class-aiconnect-settings.php';
+require_once __DIR__ . '/includes/class-aiconnect-woocommerce.php';
 
 add_action( 'init', array( 'AIConnect_Script', 'register' ) );
 add_action( 'init', array( 'AIConnect_Chat', 'register' ) );

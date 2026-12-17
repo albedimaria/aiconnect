@@ -28,6 +28,10 @@ The direction review says why merging the pull request matters for the project, 
 
 AI Connect is the SDK of TensorPass (https://tensorpass.app). The rest of this page tells you how to set the repository up, where each part lives, which rules the code follows and how a pull request is checked.
 
+## Updates from Ilan
+
+Ilan posts personal updates for everyone who contributes here in [Updates from Ilan](https://github.com/tensorpass/aiconnect/discussions/742). Click Subscribe on that page to get each one. Only the maintainers comment there, so each notification from that discussion is an update. To answer one, open a discussion in the General category with a link to the update.
+
 ## What you can contribute to
 
 The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo` and `integrations/wordpress`. Pull requests are welcome there.

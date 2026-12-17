@@ -128,9 +128,15 @@ const GOOGLE_STATUSES: Record<number, string> = {
 // strings, such as `minItems: '1'`. JSON Schema takes them as integers only.
 const INT64_BOUNDS = ['minItems', 'maxItems', 'minLength', 'maxLength', 'minProperties', 'maxProperties'];
 
-// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds
-// as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists null among its
-// values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type allows.
+// Gemini's schema writes every enum value as a string, such as `{ type: INTEGER, enum: ['101', '201'] }`.
+function numberValue(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value;
+}
+
+// Gemini's OpenAPI style schema as JSON Schema: lower case types, `nullable` as a null type, int64 bounds and the
+// values of a number enum as numbers, and no `propertyOrdering`, which other providers refuse. A nullable enum lists
+// null among its values too, since JSON Schema checks `enum` apart from `type` and would refuse the null the type
+// allows.
 function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   const converted: JsonSchema = { ...schema };
   delete converted.propertyOrdering;
@@ -143,9 +149,12 @@ function jsonSchemaOf(schema: JsonSchema): JsonSchema {
   if (typeof schema.type === 'string') {
     const type = schema.type.toLowerCase();
     converted.type = schema.nullable ? [type, 'null'] : type;
+    if (Array.isArray(schema.enum) && (type === 'integer' || type === 'number')) {
+      converted.enum = schema.enum.map(numberValue);
+    }
   }
-  if (schema.nullable && Array.isArray(schema.enum) && !schema.enum.includes(null)) {
-    converted.enum = [...schema.enum, null];
+  if (schema.nullable && Array.isArray(converted.enum) && !converted.enum.includes(null)) {
+    converted.enum = [...converted.enum, null];
   }
   if (schema.properties) {
     const properties = Object.entries(schema.properties as Record<string, JsonSchema>);

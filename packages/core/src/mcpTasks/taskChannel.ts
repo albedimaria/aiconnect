@@ -99,6 +99,7 @@ export class TaskChannel {
   ): Promise<Record<string, unknown>> {
     signal?.throwIfAborted();
     await this.start();
+    signal?.throwIfAborted();
     const meta = { ...(params._meta as Record<string, unknown> | undefined), ...this.envelope() };
     const message = { jsonrpc: '2.0' as const, id, method, params: { ...params, _meta: meta } };
     let settle: Pending['settle'] = () => {};

@@ -8,6 +8,8 @@ body:
         A feature starts here, before any code. A maintainer answers with the label `accepted` when the direction suits the SDK, and a pull request for the feature is reviewed after that.
 
         These go elsewhere. An AI provider the wallet should hold: https://tensorpass.app/connectors/propose. A change to AI Wallet itself: the wallet is proprietary and lives in its own repository, so describe what a site needs from it. A correction to https://tensorpass.app/docs: open an issue that names the page and quotes the sentence.
+
+        Ilan posts personal updates for everyone who contributes here in [Updates from Ilan](https://github.com/tensorpass/aiconnect/discussions/742). Click Subscribe on that page to get each one.
   - type: textarea
     id: need
     attributes:

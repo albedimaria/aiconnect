@@ -54,6 +54,14 @@ test('the bullets written under a bullet are inside it, three levels deep, and a
   assert.deepEqual(shape(answerBlocks('- a\n  - b\n    - c\n  - d')), [{ ul: [{ a: [{ ul: [{ b: [c] }, 'd'] }] }] }]);
 });
 
+test('a plus sign opens a bullet, as CommonMark reads it, also under an item of another mark', () => {
+  assert.deepEqual(shape(answerBlocks('+ Piranesi\n+ Circe')), [{ ul: ['Piranesi', 'Circe'] }]);
+  assert.deepEqual(shape(answerBlocks('* Fiction\n\t+ Piranesi\n\t+ Circe\n* Poetry')), [
+    { ul: [{ Fiction: [{ ul: ['Piranesi', 'Circe'] }] }, 'Poetry'] },
+  ]);
+  assert.deepEqual(shape(answerBlocks('Call us:\n+33 1 23 45 67 89')), ['Call us:\n+33 1 23 45 67 89']);
+});
+
 test('an item nests when its marker reaches the column of the words above it: 2 under `- `, 3 under `1. `', () => {
   // Short of that column, the item is a sibling, or starts a list of its own kind next to the list above.
   assert.deepEqual(shape(answerBlocks('- One\n - Two\n- Three')), [{ ul: ['One', 'Two', 'Three'] }]);

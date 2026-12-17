@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Updates from Ilan
+    url: https://github.com/tensorpass/aiconnect/discussions/742
+    about: Ilan posts personal updates for everyone who contributes here. Click Subscribe on that page to get each one.
   - name: Report a vulnerability
     url: https://github.com/tensorpass/aiconnect/blob/main/SECURITY.md
     about: Vulnerabilities are reported in private, by email.

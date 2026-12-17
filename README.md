@@ -27,6 +27,8 @@ One script tag and one element add a chat to any page, with the script served fr
 <aiconnect-chat variant="popup" mcp="/api/mcp" system="You answer questions about this site."></aiconnect-chat>
 ```
 
+`mcp` is the address of your MCP server. Leave it out for a chat that does not read your site's data, since an address with no MCP server behind it fails every question.
+
 [![Open in StackBlitz](https://developer.stackblitz.com/img/open_in_stackblitz.svg)](https://stackblitz.com/github/tensorpass/aiconnect/tree/main/examples/web-components?file=index.html)
 
 The [example in `examples/web-components`](examples/web-components) runs this chat on a bookshop page with its own MCP server, in your browser on StackBlitz. AI Wallet reaches the preview when you open it in its own tab.
@@ -37,9 +39,9 @@ If you like this SDK, don't hesitate to add a [star on GitHub](https://github.co
 
 ## What AI Connect is
 
-AI Connect is the open source SDK of [TensorPass](https://tensorpass.app) that lets the AI features of a website run on the AI account each visitor already pays for. The visitor holds a ChatGPT, Claude, Gemini, Grok or OpenRouter account, or an API key, in AI Wallet: a browser extension on a computer, and the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) on an iPhone or an iPad, which adds the extension to Safari and has a browser of its own. The wallet sends each request from your site to the provider and signs it with the visitor's own account. The inference costs your site nothing. Your site needs no provider key. The visitor's credentials stay in the wallet.
+AI Connect is the open source SDK of [TensorPass](https://tensorpass.app) that lets the AI features of a website run on the AI account each visitor already pays for. The visitor holds a ChatGPT, Claude, Gemini, Grok or OpenRouter account, or an API key, in AI Wallet. On a computer, AI Wallet is a browser extension. On an iPhone or an iPad, it comes with the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315), which adds the extension to Safari and has a browser of its own. On Android, Chrome and the other Chromium browsers offer Use TensorPass, which reaches the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) from Google Play. The wallet sends each request from your site to the provider and signs it with the visitor's own account. The inference costs your site nothing. Your site needs no provider key. The visitor's credentials stay in the wallet.
 
-Version 0.2.0 of the TensorPass app has been on the App Store since 8 December 2026. It runs a person's own agents on the same accounts. The owner chooses the account each agent uses, or Auto for the account with the most usage left. An agent's schedules run only after the owner turns them on in Settings.
+Version 0.2.0 of the TensorPass app has been on the App Store since 8 December 2026. The app for Android has been on [Google Play](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) since its version 0.2.1 of 7 December 2026. Both run a person's own agents on the same accounts. The owner chooses the account each agent uses, or Auto for the account with the most usage left. An agent's schedules run only after the owner turns them on in Settings.
 
 The full documentation lives at [tensorpass.app/docs](https://tensorpass.app/docs).
 
@@ -217,6 +219,44 @@ With the Web Components, one script tag adds every module to a page, and no buil
 ```
 
 The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.24 weighs 1,017 KB on jsDelivr, about 294 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+
+A static site without an MCP server gives the chat its tools through the element's `tools` property, which takes any object with `listTools` and `callTool`. `listTools()` returns the definitions of your tools. `callTool(name, args)` runs one call and returns its result as a string for the model to read. The page may set the property before the script loads, because the element takes the value over when the script defines it.
+
+```html
+<aiconnect-chat variant="popup"
+  system="You recommend books from this site's catalog. Search the catalog before you answer."></aiconnect-chat>
+
+<script>
+  const BOOKS = [
+    { title: 'Piranesi', author: 'Susanna Clarke', pages: 272 },
+    { title: 'Gilead', author: 'Marilynne Robinson', pages: 247 },
+  ];
+
+  document.querySelector('aiconnect-chat').tools = {
+    async listTools() {
+      return [{
+        name: 'search_books',
+        description: 'Find the books of the catalog whose title or author holds the words.',
+        inputSchema: {
+          type: 'object',
+          properties: { query: { type: 'string', description: 'Words of a title or of an author' } },
+          required: ['query'],
+        },
+      }];
+    },
+    async callTool(name, args) {
+      if (name !== 'search_books') {
+        throw new Error(`Unknown tool ${name}`);
+      }
+      const query = String(args.query).toLowerCase();
+      return JSON.stringify(BOOKS.filter((book) => `${book.title} ${book.author}`.toLowerCase().includes(query)));
+    },
+  };
+</script>
+<script src="/aiconnect-elements.js" defer></script>
+```
+
+When `callTool` throws, the model reads the exception as a `Tool error: ` result.
 
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 

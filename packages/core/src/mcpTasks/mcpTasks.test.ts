@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { McpToolSource } from '../mcpToolSource.ts';
+import { TaskChannel } from './taskChannel.ts';
 import { legacyTaskServer, listening, modernTaskServer, sessionedLegacyTaskServer } from './taskServers.testing.ts';
 
 const INTERRUPTED = 'Tool error: This action was interrupted. Its outcome is unknown; check before doing it again.';
@@ -257,5 +258,32 @@ test('a call to a server that offers tasks, silent for 60 seconds, is closed and
   assert.equal(await call, INTERRUPTED);
   await held.closed;
   assert.equal(server.runs(), 1);
+});
+
+test('a request whose signal aborts while the task channel starts sends nothing and rejects', async () => {
+  let sent = 0;
+  const channel = new TaskChannel({
+    url: new URL('https://mcp.example/mcp'),
+    fetch: async () => {
+      sent += 1;
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: 'task:1', result: {} }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+    clientInfo: { name: 'test', version: '0.1.0' },
+    protocolVersion: '2026-07-28',
+  });
+  const transport = (channel as unknown as { transport: { start: () => Promise<void> } }).transport;
+  let finishStart!: () => void;
+  transport.start = () => new Promise<void>((resolve) => {
+    finishStart = resolve;
+  });
+  const controller = new AbortController();
+  const call = channel.request('tools/call', { name: 'report', arguments: {} }, { signal: controller.signal });
+  controller.abort(new DOMException('Stopped by visitor', 'AbortError'));
+  finishStart();
+  await assert.rejects(call, { name: 'AbortError' });
+  assert.equal(sent, 0);
 });
 

@@ -19,7 +19,7 @@ type ListBlock = Extract<AnswerBlock, { kind: 'list' }>;
 // The indentation, the marker, the spaces after it and the item's words. The `s` flag lets the words hold a lone
 // `\r` or a line separator: without it `(.*)$` failed on one at the end of a line and tried again from every
 // split of the spaces before it, 90 ms on a line of 16,000 spaces.
-const ITEM = /^(\s*)([-*•]|(\d+)[.)])(\s+)(.*)$/s;
+const ITEM = /^(\s*)([-*+•]|(\d+)[.)])(\s+)(.*)$/s;
 const INDENT = /^\s*/;
 const TAB_STOP = 4;
 // Past four spaces after the marker, the item's words start one space after it, as in CommonMark, and the other

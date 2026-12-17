@@ -61,6 +61,32 @@ test('the int64 bounds Google\'s Gen AI SDK writes as strings become the integer
   assert.deepEqual(format?.schema, { type: 'array', items: { type: 'string' }, maxItems: 5 });
 });
 
+test('the values of a number enum, which Google\'s Gen AI SDK writes as strings, become numbers', () => {
+  const apartment = { type: 'INTEGER', format: 'enum', enum: ['101', '201', '301'] };
+  const { request } = geminiContents.read({
+    contents: QUESTION,
+    tools: [{ functionDeclarations: [{
+      name: 'reserve',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          apartment,
+          floor: { type: 'INTEGER', nullable: true, enum: ['1', '2'] },
+          rate: { type: 'NUMBER', enum: ['0.5', '1'] },
+          code: { type: 'STRING', enum: ['101', '201'] },
+        },
+      },
+    }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: apartment },
+  }, URL_GENERATE);
+  const properties = request.tools?.[0].inputSchema.properties as Record<string, { enum: unknown[] }>;
+  assert.deepEqual(properties.apartment.enum, [101, 201, 301]);
+  assert.deepEqual(properties.floor.enum, [1, 2, null]);
+  assert.deepEqual(properties.rate.enum, [0.5, 1]);
+  assert.deepEqual(properties.code.enum, ['101', '201']);
+  assert.deepEqual(request.options?.responseFormat?.schema?.enum, [101, 201, 301]);
+});
+
 test('allowedFunctionNames offers the model only the functions it names', () => {
   const tools = [{ functionDeclarations: [{ name: 'search' }, { name: 'reserve' }, { name: 'cancel' }] }];
   const read = (functionCallingConfig: Record<string, unknown>) => geminiContents.read(

@@ -1,8 +1,8 @@
 <?php
 /**
  * The site's MCP server, at /wp-json/aiconnect/v1/mcp: the posts and pages the public can read, as two
- * tools the visitor's model calls. It speaks MCP over Streamable HTTP without sessions and answers in JSON,
- * so it serves POST only.
+ * tools the visitor's model calls, with the price and stock of a WooCommerce product. It speaks MCP over
+ * Streamable HTTP without sessions and answers in JSON, so it serves POST only.
  *
  * @package AIConnect
  */
@@ -204,7 +204,7 @@ final class AIConnect_Mcp {
 			'url'     => get_permalink( $post ),
 			'date'    => get_post_time( 'Y-m-d', true, $post ),
 			'excerpt' => wp_trim_words( self::plain_text( self::shown_excerpt( $post ) ), self::EXCERPT_WORDS, '…' ),
-		);
+		) + AIConnect_WooCommerce::product_fields( $post );
 	}
 
 	private static function full_entry( WP_Post $post ): array {

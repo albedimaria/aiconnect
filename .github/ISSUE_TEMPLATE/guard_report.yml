@@ -8,6 +8,8 @@ body:
         A guard rule is added or changed only for a leak a real model produced. Fill every field from your own run against a real model through a real API, with the date. A report without that trace cannot be submitted, and an argument without a model run is not a trace.
 
         A vulnerability that exposes visitors today goes in private, as SECURITY.md says.
+
+        Ilan posts personal updates for everyone who contributes here in [Updates from Ilan](https://github.com/tensorpass/aiconnect/discussions/742). Click Subscribe on that page to get each one.
   - type: input
     id: version
     attributes:
